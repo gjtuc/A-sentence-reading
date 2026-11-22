@@ -11,14 +11,19 @@ from __future__ import annotations
 
 import ctypes
 import datetime as dt
+import importlib.util
 import json
 import os
+import queue
 import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
+
+import psutil
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _mem  # noqa: E402
@@ -85,8 +90,16 @@ class Job:
             self.note(f"메모리 기다림: {title} 앞에서 {waited:.0f}분")
 
     def run(
-        self, title: str, cmd: list[str], step: str = "light", env: dict[str, str] | None = None
+        self,
+        title: str,
+        cmd: list[str],
+        step: str = "light",
+        env: dict[str, str] | None = None,
+        done_line: str | None = None,
+        done_grace_s: float = 60.0,
     ) -> tuple[int, str]:
+        """With `done_line`, a step that printed that line and then does not exit
+        within `done_grace_s` is cut off and counted as exit 0 (design/513)."""
         self.light(title, step)
         if step == "ship":
             # After the deploy starts, running the job again from the top is not safe.
@@ -125,12 +138,37 @@ class Job:
             stock_jobs,
         )
         out: list[str] = []
-        assert proc.stdout is not None
-        for raw in proc.stdout:
+        lines: queue.Queue[bytes | None] = queue.Queue()
+
+        def pump() -> None:
+            assert proc.stdout is not None
+            for raw in proc.stdout:
+                lines.put(raw)
+            lines.put(None)
+
+        threading.Thread(target=pump, daemon=True).start()
+        done_at: float | None = None
+        rc: int | None = None
+        while True:
+            try:
+                raw = lines.get(timeout=1)
+            except queue.Empty:
+                if done_at is not None and time.time() - done_at > done_grace_s:
+                    # A process stuck in exit can hold the pipe open, so EOF never comes.
+                    self.note(f"{title}: 끝 줄을 찍고 {done_grace_s:.0f}초가 지나도 끝나지 않아 끊고 넘어감")
+                    _kill_tree(proc.pid)
+                    rc = 0
+                    break
+                continue
+            if raw is None:
+                break
             line = _decode(raw).rstrip("\r\n")
             out.append(line)
             self.say(line)
-        rc = proc.wait()
+            if done_line and done_at is None and re.search(done_line, line):
+                done_at = time.time()
+        if rc is None:
+            rc = proc.wait()
         watch.stop()
         self.last_pauses = watch.pauses
         if watch.pauses:
@@ -143,6 +181,19 @@ class Job:
             f"가장 적게 남았을 때 {watch.min_free_gb:.1f}GB) ==="
         )
         return rc, "\n".join(out)
+
+
+def _kill_tree(pid: int) -> None:
+    try:
+        root = psutil.Process(pid)
+        procs = [*root.children(recursive=True), root]
+    except psutil.Error:
+        return
+    for p in procs:
+        try:
+            p.kill()
+        except psutil.Error:
+            pass
 
 
 def _decode(raw: bytes) -> str:
@@ -301,6 +352,18 @@ def installed_version(adb: str, serial: str) -> str:
     return m.group(1) if m else ""
 
 
+def pytest_args(job: Job) -> list[str]:
+    cmd = ["cmd", "/c", r"scripts\pytest.cmd", "tests", "-q", "-p", "no:cacheprovider"]
+    if importlib.util.find_spec("xdist") is None:
+        job.note("Python 테스트 하나씩 실행 (pytest-xdist 없음: pip install pytest-xdist)")
+        return cmd
+    job.light("Python 테스트", "pytest")
+    workers = _mem.pytest_workers(_mem.usable_gb(), os.cpu_count() or 4)
+    job.note(f"Python 테스트 동시 실행 {workers}개 (남은 메모리 기준)")
+    # loadfile keeps each file in one worker; tests in a file share module state.
+    return [*cmd, "-n", str(workers), "--dist", "loadfile"]
+
+
 def flutter_test_args(job: Job) -> list[str]:
     job.light("Flutter 테스트", "flutter_test")
     workers = _mem.flutter_test_workers(_mem.usable_gb(), os.cpu_count() or 4)
@@ -334,7 +397,7 @@ def job_tests(job: Job) -> None:
     test_step(
         job,
         "Python",
-        lambda: ["cmd", "/c", r"scripts\pytest.cmd", "tests", "-q", "-p", "no:cacheprovider"],
+        lambda: pytest_args(job),
         "pytest",
         pytest_failures,
         pytest_tally,
@@ -357,6 +420,7 @@ def build_apk(job: Job) -> tuple[int, float]:
         ps + [r"scripts\build_release_apk.ps1", "-SkipInstall"],
         step="apk",
         env={"GRADLE_OPTS": f"-Dorg.gradle.jvmargs=-Xmx{int(heap * 1024)}m"},
+        done_line=r"^Copied: ",
     )
     freed = _mem.stop_gradle_daemons()
     if freed >= 0.1:
@@ -551,7 +615,8 @@ def job_selftest(job: Job) -> None:
     usable = _mem.usable_gb()
     job.note(f"지금 쓸 수 있는 메모리 {usable:.1f}GB (PC 몫 {_mem.RESERVE_GB:.0f}GB 뺀 값)")
     job.note(
-        f"지금 시작하면: Flutter 테스트 동시 {_mem.flutter_test_workers(usable, os.cpu_count() or 4)}개, "
+        f"지금 시작하면: Python 테스트 동시 {_mem.pytest_workers(usable, os.cpu_count() or 4)}개, "
+        f"Flutter 테스트 동시 {_mem.flutter_test_workers(usable, os.cpu_count() or 4)}개, "
         f"앱 빌드 최대 {_mem.apk_heap_gb(usable):.1f}GB"
     )
     waits = [

@@ -51,8 +51,11 @@ MIN_NEED_GB = {
     "probe": 0.8,
 }
 # Steps whose size is set by a knob; their history is reported, not gated on.
-SCALED = {"flutter_test", "apk"}
+SCALED = {"flutter_test", "apk", "pytest"}
 FLUTTER_TEST_GB_PER_WORKER = 0.6
+# design/513: 16 workers peaked at 4.0 GB; past 16 the slowest files set the time.
+PYTEST_GB_PER_WORKER = 0.3
+PYTEST_MAX_WORKERS = 16
 APK_OTHER_GB = 1.5
 APK_HEAP_MIN_GB = 2.0
 APK_HEAP_MAX_GB = 8.0
@@ -86,6 +89,10 @@ def usable_gb(free: float | None = None) -> float:
 
 def flutter_test_workers(usable: float, cores: int) -> int:
     return max(1, min(cores, int(usable / FLUTTER_TEST_GB_PER_WORKER)))
+
+
+def pytest_workers(usable: float, cores: int) -> int:
+    return max(1, min(cores, PYTEST_MAX_WORKERS, int(usable / PYTEST_GB_PER_WORKER)))
 
 
 def apk_heap_gb(usable: float) -> float:

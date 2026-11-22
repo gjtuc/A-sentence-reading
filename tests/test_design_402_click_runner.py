@@ -94,3 +94,33 @@ def test_ship_ok_is_the_result_line_not_the_banner():
     banner = "  6. APK only after ship_release OK\npre-deploy guard: https://x/api/status\n"
     assert re.search(r"(?m)^design/292: ship_release OK\s*$", banner) is None
     assert re.search(r"(?m)^design/292: ship_release OK\s*$", banner + "design/292: ship_release OK\n")
+
+
+def test_step_that_hangs_after_done_line_is_cut_off_513(tmp_path, monkeypatch):
+    import sys
+    import time
+
+    run = _runner()
+    monkeypatch.setattr(run, "OUT", tmp_path)
+    monkeypatch.setattr(run, "PROCS", tmp_path / ".step_procs")
+    job = run.Job("t513", "test")
+    hang = [sys.executable, "-c", "import time; print('Copied: x', flush=True); time.sleep(120)"]
+    t0 = time.time()
+    rc, text = job.run("hang", hang, step="none", done_line=r"^Copied: ", done_grace_s=1)
+    assert rc == 0
+    assert "Copied: x" in text
+    assert time.time() - t0 < 30
+    assert any("끊고 넘어감" in ln for ln in job.lines)
+
+    rc2, text2 = job.run("plain", [sys.executable, "-c", "print('hi'); raise SystemExit(3)"], step="none")
+    assert rc2 == 3
+    assert "hi" in text2
+    job.log.close()
+
+
+def test_apk_step_waits_on_copied_line_513():
+    src = (CLICK / "_run.py").read_text(encoding="utf-8")
+    i = src.find("def build_apk(")
+    assert 'done_line=r"^Copied: "' in src[i : i + 1200]
+    ps1 = (ROOT / "scripts" / "build_release_apk.ps1").read_text(encoding="utf-8")
+    assert 'Write-Host "Copied: $ApkCopy"' in ps1

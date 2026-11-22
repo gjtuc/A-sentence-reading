@@ -84,3 +84,20 @@ def test_selftest_never_waits():
     assert 'if step == "none":' in src
     body = src[src.index("def job_selftest") : src.index("JOBS = {")]
     assert 'step="none"' in body
+
+
+def test_pytest_workers_follow_memory_and_cap_513():
+    mem = _load("_mem")
+    assert mem.pytest_workers(0.1, 18) == 1
+    assert mem.pytest_workers(1.0, 18) == 3
+    assert mem.pytest_workers(30.0, 18) == mem.PYTEST_MAX_WORKERS
+    assert mem.pytest_workers(30.0, 4) == 4
+    assert "pytest" in mem.SCALED
+
+
+def test_python_tests_split_by_file_513():
+    src = (CLICK / "_run.py").read_text(encoding="utf-8")
+    body = src[src.index("def pytest_args") : src.index("def flutter_test_args")]
+    assert '"-n", str(workers), "--dist", "loadfile"' in body
+    assert 'find_spec("xdist") is None' in body
+    assert "lambda: pytest_args(job)" in src

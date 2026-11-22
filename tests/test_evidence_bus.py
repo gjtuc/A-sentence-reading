@@ -168,6 +168,8 @@ def test_pull_script_help() -> None:
         check=False,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
     )
     assert proc.returncode == 0
     assert "evidence" in (proc.stdout + proc.stderr).lower()
