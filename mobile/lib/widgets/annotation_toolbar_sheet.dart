@@ -209,32 +209,26 @@ class _AnnotationToolbarBodyState extends State<_AnnotationToolbarBody> {
               )
             else
               for (final p in _prompts)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: p.id == _pinnedId
-                      ? Icon(
-                          Icons.push_pin,
-                          size: 18,
-                          color: theme.colorScheme.primary,
-                        )
-                      : null,
-                  title: Text(
-                    p.body,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
+                if (p.id != _pinnedId)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      p.body,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: const Icon(Icons.open_in_new, size: 18),
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      Navigator.pop(
+                        context,
+                        AnnotationToolbarResult(
+                          action: AnnotationSheetAction.askAi,
+                          promptBody: p.body,
+                        ),
+                      );
+                    },
                   ),
-                  trailing: const Icon(Icons.open_in_new, size: 18),
-                  onTap: () {
-                    HapticFeedback.selectionClick();
-                    Navigator.pop(
-                      context,
-                      AnnotationToolbarResult(
-                        action: AnnotationSheetAction.askAi,
-                        promptBody: p.body,
-                      ),
-                    );
-                  },
-                ),
           ],
         ),
       ),
@@ -684,7 +678,6 @@ class _AiAskTypeDialogState extends State<_AiAskTypeDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return AlertDialog(
       title: Row(
         children: [
@@ -711,27 +704,21 @@ class _AiAskTypeDialogState extends State<_AiAskTypeDialog> {
               onClearPinned: () => unawaited(_clearPinned()),
               onAsk: (q) => Navigator.pop(context, q),
             ),
-            if (_prompts.isNotEmpty) ...[
+            if (_prompts.any((p) => p.id != _pinnedId)) ...[
               const SizedBox(height: 12),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
                 children: [
                   for (final p in _prompts)
-                    ActionChip(
-                      avatar: p.id == _pinnedId
-                          ? Icon(
-                              Icons.push_pin,
-                              size: 16,
-                              color: theme.colorScheme.primary,
-                            )
-                          : null,
-                      label: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 480),
-                        child: Text(p.body, overflow: TextOverflow.ellipsis),
+                    if (p.id != _pinnedId)
+                      ActionChip(
+                        label: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 480),
+                          child: Text(p.body, overflow: TextOverflow.ellipsis),
+                        ),
+                        onPressed: () => Navigator.pop(context, p.body),
                       ),
-                      onPressed: () => Navigator.pop(context, p.body),
-                    ),
                 ],
               ),
             ],
@@ -907,27 +894,21 @@ class _FigureAiAskDialogState extends State<_FigureAiAskDialog> {
                 onClearPinned: () => unawaited(_clearPinned()),
                 onAsk: (q) => Navigator.pop(context, FigureAiAsk(q)),
               ),
-              if (_prompts.isNotEmpty) ...[
+              if (_prompts.any((p) => p.id != _pinnedId)) ...[
                 const SizedBox(height: 12),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
                   children: [
                     for (final p in _prompts)
-                      ActionChip(
-                        avatar: p.id == _pinnedId
-                            ? Icon(
-                                Icons.push_pin,
-                                size: 16,
-                                color: theme.colorScheme.primary,
-                              )
-                            : null,
-                        label: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 480),
-                          child: Text(p.body, overflow: TextOverflow.ellipsis),
+                      if (p.id != _pinnedId)
+                        ActionChip(
+                          label: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 480),
+                            child: Text(p.body, overflow: TextOverflow.ellipsis),
+                          ),
+                          onPressed: () => Navigator.pop(context, FigureAiAsk(p.body)),
                         ),
-                        onPressed: () => Navigator.pop(context, FigureAiAsk(p.body)),
-                      ),
                   ],
                 ),
               ],

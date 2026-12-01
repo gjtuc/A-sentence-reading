@@ -324,4 +324,33 @@ void main() {
     expect(pushes, greaterThanOrEqualTo(1));
     expect(remote.pinnedId, isNull);
   });
+
+  testWidgets('design/515 pinned prompt is not duplicated in the list below the input',
+      (tester) async {
+    final store = MemoryAiAskPromptStore(
+      seeded: true,
+      pinnedId: 'p1',
+      initial: const [
+        AiAskPrompt(id: 'p1', body: '발표 연습 피드백해줘.', createdAt: '2026-12-01'),
+        AiAskPrompt(id: 'p2', body: '단어 설명해줘.', createdAt: '2026-12-01'),
+      ],
+    );
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (context) => TextButton(
+          onPressed: () => showAnnotationToolbarSheet(
+            context: context,
+            promptStore: store,
+            sentencePlain: 'Ants are small.',
+          ),
+          child: const Text('open'),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('ai_ask_pinned_pill')), findsOneWidget);
+    expect(find.text('발표 연습 피드백해줘.'), findsOneWidget);
+    expect(find.text('단어 설명해줘.'), findsOneWidget);
+  });
 }
