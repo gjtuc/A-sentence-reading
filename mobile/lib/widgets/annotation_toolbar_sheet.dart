@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show ValueListenable, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -85,6 +85,8 @@ class _AnnotationToolbarBodyState extends State<_AnnotationToolbarBody> {
   late final TextEditingController _noteCtrl;
   String? _existingId;
   List<AiAskPrompt> _prompts = const [];
+  String? _pinnedId;
+  final ValueNotifier<String?> _pinnedBody = ValueNotifier(null);
   bool _loadingPrompts = true;
 
   @override
@@ -97,18 +99,32 @@ class _AnnotationToolbarBodyState extends State<_AnnotationToolbarBody> {
     _loadPrompts();
   }
 
+  void _syncPinned() {
+    _pinnedBody.value = findPinnedAiAskPrompt(_prompts, _pinnedId)?.body;
+  }
+
   Future<void> _loadPrompts() async {
     final list = await loadAiAskPromptsEnsuringSeed(widget.promptStore);
+    final pinnedId = await widget.promptStore.loadPinnedId();
     if (!mounted) return;
     setState(() {
       _prompts = list;
+      _pinnedId = pinnedId;
       _loadingPrompts = false;
     });
+    _syncPinned();
+  }
+
+  Future<void> _clearPinned() async {
+    setState(() => _pinnedId = null);
+    _pinnedBody.value = null;
+    await widget.promptStore.setPinnedId(null);
   }
 
   @override
   void dispose() {
     _noteCtrl.dispose();
+    _pinnedBody.dispose();
     super.dispose();
   }
 
@@ -119,17 +135,21 @@ class _AnnotationToolbarBodyState extends State<_AnnotationToolbarBody> {
   }
 
   Future<void> _managePrompts() async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (ctx) => _PromptManageSheet(
-        store: widget.promptStore,
-        initial: _prompts,
-        onChanged: (next) {
-          if (mounted) setState(() => _prompts = next);
-        },
-      ),
+    await _showPromptManage(
+      context,
+      store: widget.promptStore,
+      initial: _prompts,
+      initialPinnedId: _pinnedId,
+      onChanged: (next) {
+        if (!mounted) return;
+        setState(() => _prompts = next);
+        _syncPinned();
+      },
+      onPinnedChanged: (nextPinned) {
+        if (!mounted) return;
+        setState(() => _pinnedId = nextPinned);
+        _syncPinned();
+      },
     );
     await _loadPrompts();
   }
@@ -160,18 +180,13 @@ class _AnnotationToolbarBodyState extends State<_AnnotationToolbarBody> {
               ],
             ),
             if (widget.sentencePlain.trim().isNotEmpty) ...[
-              Text(
-                widget.sentencePlain.trim(),
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
+              _AiAskSentenceQuote(sentence: widget.sentencePlain),
               const SizedBox(height: 8),
             ],
             AiAskQuestionField(
               voice: widget.voice,
+              pinnedPrompt: _pinnedBody,
+              onClearPinned: () => unawaited(_clearPinned()),
               onAsk: (q) => Navigator.pop(
                 context,
                 AnnotationToolbarResult(
@@ -197,6 +212,13 @@ class _AnnotationToolbarBodyState extends State<_AnnotationToolbarBody> {
               for (final p in _prompts)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
+                  leading: p.id == _pinnedId
+                      ? Icon(
+                          Icons.push_pin,
+                          size: 18,
+                          color: theme.colorScheme.primary,
+                        )
+                      : null,
                   title: Text(
                     p.body,
                     maxLines: 2,
@@ -320,6 +342,56 @@ class _AnnotationToolbarBodyState extends State<_AnnotationToolbarBody> {
   }
 }
 
+/// design/514 — one-line quote bar above the AI ask box; tapping expands long sentences.
+class _AiAskSentenceQuote extends StatefulWidget {
+  const _AiAskSentenceQuote({required this.sentence});
+
+  final String sentence;
+
+  @override
+  State<_AiAskSentenceQuote> createState() => _AiAskSentenceQuoteState();
+}
+
+class _AiAskSentenceQuoteState extends State<_AiAskSentenceQuote> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final flat = widget.sentence.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (flat.isEmpty) return const SizedBox.shrink();
+    final preview = aiAskSentencePreview(flat);
+    final canExpand = preview != flat;
+    final theme = Theme.of(context);
+    final child = Container(
+      key: const ValueKey('ai_ask_sentence_quote'),
+      padding: const EdgeInsets.only(left: 10, top: 2, bottom: 2),
+      decoration: BoxDecoration(
+        border: Border(
+          left: BorderSide(
+            width: 2.5,
+            color: theme.colorScheme.outlineVariant,
+          ),
+        ),
+      ),
+      child: Text(
+        _expanded ? flat : preview,
+        maxLines: _expanded ? 4 : 1,
+        overflow: TextOverflow.ellipsis,
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+          height: 1.35,
+        ),
+      ),
+    );
+    if (!canExpand) return child;
+    return InkWell(
+      borderRadius: BorderRadius.circular(4),
+      onTap: () => setState(() => _expanded = !_expanded),
+      child: child,
+    );
+  }
+}
+
 /// design/419 — a question typed now, sent with the sentence on Enter.
 class AiAskQuestionField extends StatefulWidget {
   const AiAskQuestionField({
@@ -330,6 +402,8 @@ class AiAskQuestionField extends StatefulWidget {
     this.compact = kIsWeb,
     this.voice,
     this.listenFirst = false,
+    this.pinnedPrompt,
+    this.onClearPinned,
   });
 
   final ValueChanged<String> onAsk;
@@ -344,6 +418,10 @@ class AiAskQuestionField extends StatefulWidget {
   /// design/475 — null hides the microphone.
   final VoiceAskSource? voice;
 
+  /// design/514 — active pinned prompt docked above the input box.
+  final ValueListenable<String?>? pinnedPrompt;
+  final VoidCallback? onClearPinned;
+
   @override
   State<AiAskQuestionField> createState() => _AiAskQuestionFieldState();
 }
@@ -356,6 +434,7 @@ class _AiAskQuestionFieldState extends State<AiAskQuestionField> {
   @override
   void initState() {
     super.initState();
+    _focus.addListener(_onFocusChange);
     if (widget.listenFirst && widget.voice != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) unawaited(_speak());
@@ -363,25 +442,38 @@ class _AiAskQuestionFieldState extends State<AiAskQuestionField> {
     }
   }
 
+  void _onFocusChange() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
+    _focus.removeListener(_onFocusChange);
     _ctrl.dispose();
     _focus.dispose();
     super.dispose();
   }
 
+  String _currentPinned() => (widget.pinnedPrompt?.value ?? '').trim();
+
   void _send() {
-    final q = _ctrl.text.trim();
-    if (q.isEmpty) return;
+    final combined = combineAiAskPrompt(
+      pinnedPrompt: _currentPinned(),
+      question: _ctrl.text,
+    );
+    if (combined.isEmpty) return;
     // design/498 — a spoken question goes as it is: the AI kept answering a
     // "this may be misheard" line, and the words come out right anyway.
-    widget.onAsk(q);
+    widget.onAsk(combined);
   }
 
   Future<void> _speak() async {
     final voice = widget.voice;
     if (voice == null) return;
-    final text = await showVoiceAskOverlay(context, source: voice);
+    final source = widget.pinnedPrompt != null && voice.pinnedPrompt == null
+        ? voice.withPinnedPrompt(widget.pinnedPrompt)
+        : voice;
+    final text = await showVoiceAskOverlay(context, source: source);
     if (!mounted || text == null || text.trim().isEmpty) return;
     final had = _ctrl.text.trim();
     final next = had.isEmpty ? text.trim() : '$had ${text.trim()}';
@@ -392,49 +484,160 @@ class _AiAskQuestionFieldState extends State<AiAskQuestionField> {
     _focus.requestFocus();
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildField(BuildContext context, {required String pinned}) {
     // design/471 — several lines tall and wrapping, but still one line of text:
     // Enter and the keyboard's send key send it, so there is no line break.
     // design/498 — big enough to hit without looking.
+    final theme = Theme.of(context);
     final iconSize = widget.compact ? 30.0 : 34.0;
     final send = IconButton(
       tooltip: 'Google AI에 묻기',
       iconSize: iconSize,
-      color: Theme.of(context).colorScheme.primary,
+      color: theme.colorScheme.primary,
       icon: const Icon(Icons.send),
       onPressed: _send,
     );
-    return TextField(
-      controller: _ctrl,
-      focusNode: _focus,
-      autofocus: widget.autofocus,
-      keyboardType: TextInputType.text,
-      textInputAction: TextInputAction.send,
-      minLines: widget.compact ? 1 : 3,
-      maxLines: widget.compact ? 2 : 5,
-      style: widget.compact ? null : const TextStyle(fontSize: 16),
-      onSubmitted: (_) => _send(),
-      decoration: InputDecoration(
-        hintText: '질문을 입력하고 Enter',
-        border: const OutlineInputBorder(),
-        isDense: widget.compact,
-        suffixIcon: widget.voice == null
-            ? send
-            : Row(
-                mainAxisSize: MainAxisSize.min,
+    final suffix = widget.voice == null
+        ? send
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                key: const ValueKey('ai_ask_mic'),
+                tooltip: '말로 묻기',
+                iconSize: iconSize,
+                icon: const Icon(Icons.mic_none),
+                onPressed: () => unawaited(_speak()),
+              ),
+              send,
+            ],
+          );
+    if (pinned.isEmpty) {
+      return TextField(
+        controller: _ctrl,
+        focusNode: _focus,
+        autofocus: widget.autofocus,
+        keyboardType: TextInputType.text,
+        textInputAction: TextInputAction.send,
+        minLines: widget.compact ? 1 : 3,
+        maxLines: widget.compact ? 2 : 5,
+        style: widget.compact ? null : const TextStyle(fontSize: 16),
+        onSubmitted: (_) => _send(),
+        decoration: InputDecoration(
+          hintText: '질문을 입력하고 Enter',
+          border: const OutlineInputBorder(),
+          isDense: widget.compact,
+          suffixIcon: suffix,
+        ),
+      );
+    }
+    // design/514 — unified rounded box with the pinned prompt pill docked above the input.
+    final borderColor = _focus.hasFocus
+        ? theme.colorScheme.primary
+        : theme.colorScheme.outline;
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: borderColor,
+          width: _focus.hasFocus ? 1.8 : 1.0,
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 10, 10, 2),
+            child: Container(
+              key: const ValueKey('ai_ask_pinned_pill'),
+              padding: const EdgeInsets.fromLTRB(10, 7, 6, 7),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  IconButton(
-                    key: const ValueKey('ai_ask_mic'),
-                    tooltip: '말로 묻기',
-                    iconSize: iconSize,
-                    icon: const Icon(Icons.mic_none),
-                    onPressed: () => unawaited(_speak()),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Icon(
+                      Icons.subdirectory_arrow_right,
+                      size: 16,
+                      color: theme.colorScheme.primary,
+                    ),
                   ),
-                  send,
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      pinned,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurface,
+                        height: 1.35,
+                      ),
+                    ),
+                  ),
+                  if (widget.onClearPinned != null)
+                    Tooltip(
+                      message: '프롬프트 고정 해제',
+                      child: InkWell(
+                        key: const ValueKey('ai_ask_pinned_clear'),
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: widget.onClearPinned,
+                        child: Padding(
+                          padding: const EdgeInsets.all(2),
+                          child: Icon(
+                            Icons.close,
+                            size: 16,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ),
                 ],
               ),
+            ),
+          ),
+          TextField(
+            controller: _ctrl,
+            focusNode: _focus,
+            autofocus: widget.autofocus,
+            keyboardType: TextInputType.text,
+            textInputAction: TextInputAction.send,
+            minLines: widget.compact ? 1 : 3,
+            maxLines: widget.compact ? 2 : 5,
+            style: widget.compact ? null : const TextStyle(fontSize: 16),
+            onSubmitted: (_) => _send(),
+            decoration: InputDecoration(
+              hintText: '이어서 말하거나 입력 (비우고 Enter면 프롬프트만 전송)',
+              border: InputBorder.none,
+              contentPadding: EdgeInsets.fromLTRB(
+                12,
+                widget.compact ? 8 : 10,
+                4,
+                widget.compact ? 8 : 10,
+              ),
+              isDense: widget.compact,
+              suffixIcon: suffix,
+            ),
+          ),
+        ],
       ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final listenable = widget.pinnedPrompt;
+    if (listenable == null) {
+      return _buildField(context, pinned: '');
+    }
+    return ValueListenableBuilder<String?>(
+      valueListenable: listenable,
+      builder: (context, raw, _) =>
+          _buildField(context, pinned: (raw ?? '').trim()),
     );
   }
 }
@@ -510,40 +713,89 @@ class _AiAskTypeDialog extends StatefulWidget {
 
 class _AiAskTypeDialogState extends State<_AiAskTypeDialog> {
   List<AiAskPrompt> _prompts = const [];
+  String? _pinnedId;
+  final ValueNotifier<String?> _pinnedBody = ValueNotifier(null);
 
   @override
   void initState() {
     super.initState();
-    unawaited(() async {
-      final list = await loadAiAskPromptsEnsuringSeed(widget.store);
-      if (mounted) setState(() => _prompts = list);
-    }());
+    unawaited(_loadPrompts());
+  }
+
+  @override
+  void dispose() {
+    _pinnedBody.dispose();
+    super.dispose();
+  }
+
+  void _syncPinned() {
+    _pinnedBody.value = findPinnedAiAskPrompt(_prompts, _pinnedId)?.body;
+  }
+
+  Future<void> _loadPrompts() async {
+    final list = await loadAiAskPromptsEnsuringSeed(widget.store);
+    final pinnedId = await widget.store.loadPinnedId();
+    if (!mounted) return;
+    setState(() {
+      _prompts = list;
+      _pinnedId = pinnedId;
+    });
+    _syncPinned();
+  }
+
+  Future<void> _clearPinned() async {
+    setState(() => _pinnedId = null);
+    _pinnedBody.value = null;
+    await widget.store.setPinnedId(null);
+  }
+
+  Future<void> _managePrompts() async {
+    await _showPromptManage(
+      context,
+      store: widget.store,
+      initial: _prompts,
+      initialPinnedId: _pinnedId,
+      onChanged: (next) {
+        if (!mounted) return;
+        setState(() => _prompts = next);
+        _syncPinned();
+      },
+      onPinnedChanged: (nextPinned) {
+        if (!mounted) return;
+        setState(() => _pinnedId = nextPinned);
+        _syncPinned();
+      },
+    );
+    await _loadPrompts();
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return AlertDialog(
-      title: const Text('이 문장을 AI에게 묻기'),
+      title: Row(
+        children: [
+          const Expanded(child: Text('이 문장을 AI에게 묻기')),
+          TextButton(
+            onPressed: _managePrompts,
+            child: const Text('관리'),
+          ),
+        ],
+      ),
       content: SizedBox(
         width: 560,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              widget.sentencePlain,
-              maxLines: 4,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
+            _AiAskSentenceQuote(sentence: widget.sentencePlain),
             const SizedBox(height: 12),
             AiAskQuestionField(
               autofocus: true,
               voice: widget.voice,
               listenFirst: widget.listenFirst,
+              pinnedPrompt: _pinnedBody,
+              onClearPinned: () => unawaited(_clearPinned()),
               onAsk: (q) => Navigator.pop(context, q),
             ),
             if (_prompts.isNotEmpty) ...[
@@ -554,6 +806,13 @@ class _AiAskTypeDialogState extends State<_AiAskTypeDialog> {
                 children: [
                   for (final p in _prompts)
                     ActionChip(
+                      avatar: p.id == _pinnedId
+                          ? Icon(
+                              Icons.push_pin,
+                              size: 16,
+                              color: theme.colorScheme.primary,
+                            )
+                          : null,
                       label: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 480),
                         child: Text(p.body, overflow: TextOverflow.ellipsis),
@@ -621,14 +880,60 @@ class _FigureAiAskDialog extends StatefulWidget {
 
 class _FigureAiAskDialogState extends State<_FigureAiAskDialog> {
   List<AiAskPrompt> _prompts = const [];
+  String? _pinnedId;
+  final ValueNotifier<String?> _pinnedBody = ValueNotifier(null);
 
   @override
   void initState() {
     super.initState();
-    unawaited(() async {
-      final list = await loadAiAskPromptsEnsuringSeed(widget.store);
-      if (mounted) setState(() => _prompts = list);
-    }());
+    unawaited(_loadPrompts());
+  }
+
+  @override
+  void dispose() {
+    _pinnedBody.dispose();
+    super.dispose();
+  }
+
+  void _syncPinned() {
+    _pinnedBody.value = findPinnedAiAskPrompt(_prompts, _pinnedId)?.body;
+  }
+
+  Future<void> _loadPrompts() async {
+    final list = await loadAiAskPromptsEnsuringSeed(widget.store);
+    final pinnedId = await widget.store.loadPinnedId();
+    if (!mounted) return;
+    setState(() {
+      _prompts = list;
+      _pinnedId = pinnedId;
+    });
+    _syncPinned();
+  }
+
+  Future<void> _clearPinned() async {
+    setState(() => _pinnedId = null);
+    _pinnedBody.value = null;
+    await widget.store.setPinnedId(null);
+  }
+
+  Future<void> _managePrompts() async {
+    await _showPromptManage(
+      context,
+      store: widget.store,
+      initial: _prompts,
+      initialPinnedId: _pinnedId,
+      onChanged: (next) {
+        if (!mounted) return;
+        setState(() => _prompts = next);
+        _syncPinned();
+      },
+      onPinnedChanged: (nextPinned) {
+        if (!mounted) return;
+        setState(() => _pinnedId = nextPinned);
+        _syncPinned();
+      },
+    );
+    await _loadPrompts();
   }
 
   @override
@@ -638,7 +943,15 @@ class _FigureAiAskDialogState extends State<_FigureAiAskDialog> {
       color: theme.colorScheme.onSurfaceVariant,
     );
     return AlertDialog(
-      title: const Text('이 그림을 AI에게 묻기'),
+      title: Row(
+        children: [
+          const Expanded(child: Text('이 그림을 AI에게 묻기')),
+          TextButton(
+            onPressed: _managePrompts,
+            child: const Text('관리'),
+          ),
+        ],
+      ),
       content: SizedBox(
         width: 560,
         child: SingleChildScrollView(
@@ -664,6 +977,8 @@ class _FigureAiAskDialogState extends State<_FigureAiAskDialog> {
               const SizedBox(height: 12),
               AiAskQuestionField(
                 autofocus: true,
+                pinnedPrompt: _pinnedBody,
+                onClearPinned: () => unawaited(_clearPinned()),
                 onAsk: (q) => Navigator.pop(context, FigureAiAsk(q)),
               ),
               if (_prompts.isNotEmpty) ...[
@@ -674,6 +989,13 @@ class _FigureAiAskDialogState extends State<_FigureAiAskDialog> {
                   children: [
                     for (final p in _prompts)
                       ActionChip(
+                        avatar: p.id == _pinnedId
+                            ? Icon(
+                                Icons.push_pin,
+                                size: 16,
+                                color: theme.colorScheme.primary,
+                              )
+                            : null,
                         label: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 480),
                           child: Text(p.body, overflow: TextOverflow.ellipsis),
@@ -701,16 +1023,54 @@ class _FigureAiAskDialogState extends State<_FigureAiAskDialog> {
   }
 }
 
+Future<void> _showPromptManage(
+  BuildContext context, {
+  required AiAskPromptStore store,
+  required List<AiAskPrompt> initial,
+  required String? initialPinnedId,
+  required ValueChanged<List<AiAskPrompt>> onChanged,
+  required ValueChanged<String?> onPinnedChanged,
+}) {
+  Widget sheet() => _PromptManageSheet(
+        store: store,
+        initial: initial,
+        initialPinnedId: initialPinnedId,
+        onChanged: onChanged,
+        onPinnedChanged: onPinnedChanged,
+      );
+  if (kIsWeb) {
+    return showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: sheet(),
+        ),
+      ),
+    );
+  }
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (ctx) => sheet(),
+  );
+}
+
 class _PromptManageSheet extends StatefulWidget {
   const _PromptManageSheet({
     required this.store,
     required this.initial,
     required this.onChanged,
+    this.initialPinnedId,
+    this.onPinnedChanged,
   });
 
   final AiAskPromptStore store;
   final List<AiAskPrompt> initial;
   final ValueChanged<List<AiAskPrompt>> onChanged;
+  final String? initialPinnedId;
+  final ValueChanged<String?>? onPinnedChanged;
 
   @override
   State<_PromptManageSheet> createState() => _PromptManageSheetState();
@@ -718,12 +1078,14 @@ class _PromptManageSheet extends StatefulWidget {
 
 class _PromptManageSheetState extends State<_PromptManageSheet> {
   late List<AiAskPrompt> _list;
+  String? _pinnedId;
   final _ctrl = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     _list = List.of(widget.initial);
+    _pinnedId = widget.initialPinnedId;
   }
 
   @override
@@ -737,6 +1099,13 @@ class _PromptManageSheetState extends State<_PromptManageSheet> {
     // Seed flag stays true even if empty (182 J8).
     await widget.store.setSeeded(true);
     widget.onChanged(List.of(_list));
+  }
+
+  Future<void> _togglePin(AiAskPrompt p) async {
+    final next = _pinnedId == p.id ? null : p.id;
+    setState(() => _pinnedId = next);
+    await widget.store.setPinnedId(next);
+    widget.onPinnedChanged?.call(next);
   }
 
   Future<void> _add() async {
@@ -787,12 +1156,21 @@ class _PromptManageSheetState extends State<_PromptManageSheet> {
   }
 
   Future<void> _delete(AiAskPrompt p) async {
-    setState(() => _list = _list.where((e) => e.id != p.id).toList());
+    final wasPinned = _pinnedId == p.id;
+    setState(() {
+      _list = _list.where((e) => e.id != p.id).toList();
+      if (wasPinned) _pinnedId = null;
+    });
+    if (wasPinned) {
+      await widget.store.setPinnedId(null);
+      widget.onPinnedChanged?.call(null);
+    }
     await _persist();
   }
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Padding(
       padding: EdgeInsets.fromLTRB(
         16,
@@ -805,7 +1183,19 @@ class _PromptManageSheetState extends State<_PromptManageSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('프롬프트 관리', style: Theme.of(context).textTheme.titleMedium),
+            Row(
+              children: [
+                Expanded(
+                  child: Text('프롬프트 관리', style: theme.textTheme.titleMedium),
+                ),
+                if (kIsWeb)
+                  IconButton(
+                    tooltip: '닫기',
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+              ],
+            ),
             const SizedBox(height: 8),
             TextField(
               controller: _ctrl,
@@ -823,15 +1213,39 @@ class _PromptManageSheetState extends State<_PromptManageSheet> {
             const Divider(),
             for (final p in _list)
               ListTile(
+                contentPadding: const EdgeInsets.only(left: 4),
                 title: Text(p.body, maxLines: 3, overflow: TextOverflow.ellipsis),
+                subtitle: p.id == _pinnedId
+                    ? Text(
+                        '핀 고정됨 · 질문 위에 자동으로 붙어요',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.primary,
+                        ),
+                      )
+                    : null,
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     IconButton(
+                      key: ValueKey('prompt_pin_${p.id}'),
+                      tooltip: p.id == _pinnedId ? '프롬프트 고정 해제' : '프롬프트로 고정',
+                      icon: Icon(
+                        p.id == _pinnedId
+                            ? Icons.push_pin
+                            : Icons.push_pin_outlined,
+                        color: p.id == _pinnedId
+                            ? theme.colorScheme.primary
+                            : null,
+                      ),
+                      onPressed: () => _togglePin(p),
+                    ),
+                    IconButton(
+                      tooltip: '수정',
                       icon: const Icon(Icons.edit_outlined),
                       onPressed: () => _edit(p),
                     ),
                     IconButton(
+                      tooltip: '삭제',
                       icon: const Icon(Icons.delete_outline),
                       onPressed: () => _delete(p),
                     ),

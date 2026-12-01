@@ -7,6 +7,7 @@ library;
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -31,6 +32,7 @@ class VoiceAskSource {
     this.tapToEndText = kVoiceAskTapToEnd,
     this.hintText = kVoiceAskMixHint,
     this.caption = startLiveCaption,
+    this.pinnedPrompt,
   });
 
   /// The English sentence on screen; the server spells its words from it.
@@ -45,6 +47,21 @@ class VoiceAskSource {
 
   /// design/500 — the rough words shown while listening.
   final LiveCaptionStart caption;
+
+  /// design/514 — active pinned prompt shown above the voice prompt while listening.
+  final ValueListenable<String?>? pinnedPrompt;
+
+  VoiceAskSource withPinnedPrompt(ValueListenable<String?>? next) =>
+      VoiceAskSource(
+        sentence: sentence,
+        transcribe: transcribe,
+        newMic: newMic,
+        listeningText: listeningText,
+        tapToEndText: tapToEndText,
+        hintText: hintText,
+        caption: caption,
+        pinnedPrompt: next,
+      );
 }
 
 const String kVoiceAskListening = '음성으로 질문하는 중이에요.';
@@ -328,6 +345,7 @@ class _VoiceAskOverlayState extends State<VoiceAskOverlay>
                     padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
                     child: Column(
                       children: [
+                        _pinnedBanner(small),
                         const Spacer(),
                         _centre(body, small),
                         const Spacer(),
@@ -411,6 +429,54 @@ class _VoiceAskOverlayState extends State<VoiceAskOverlay>
           ],
         );
     }
+  }
+
+  /// design/514 — reminds the speaker that a pinned prompt will ride ahead of their words.
+  Widget _pinnedBanner(TextStyle? small) {
+    final listenable = widget.source.pinnedPrompt;
+    if (listenable == null) return const SizedBox.shrink();
+    return ValueListenableBuilder<String?>(
+      valueListenable: listenable,
+      builder: (context, raw, _) {
+        final text = (raw ?? '').trim();
+        if (text.isEmpty || _phase == _Phase.failed) {
+          return const SizedBox.shrink();
+        }
+        return ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: Container(
+            key: const ValueKey('voice_ask_pinned_prompt'),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.13),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.subdirectory_arrow_right,
+                  size: 16,
+                  color: Colors.white.withValues(alpha: 0.85),
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    text,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: small?.copyWith(
+                      color: Colors.white.withValues(alpha: 0.92),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 
   /// design/500 — dim, since the written question can still differ from it.

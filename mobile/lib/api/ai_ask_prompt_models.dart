@@ -3,6 +3,7 @@ library;
 
 const kAiAskPromptsPrefsKey = 'asr.ai_ask_prompts.v1';
 const kAiAskSeededPrefsKey = 'asr.ai_ask_prompts.seeded_v1';
+const kAiAskPinnedPromptIdPrefsKey = 'asr.ai_ask_pinned_prompt_id.v1';
 
 const kAiAskSeedPromptBody = '이 문장에 포함된 단어와 문법을 설명해줘.';
 
@@ -90,4 +91,53 @@ String buildAiAskClipboard({
   required String promptBody,
 }) {
   return '${sentencePlain.trim()}\n\n\n${promptBody.trim()}';
+}
+
+/// design/514 — one-line preview of the sentence above the AI ask box:
+/// keeps short sentences intact and keeps both ends of long ones.
+String aiAskSentencePreview(String sentence, {int maxChars = 68}) {
+  final flat = sentence.replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (flat.isEmpty || flat.length <= maxChars) return flat;
+  const sep = ' … ';
+  final budget = maxChars - sep.length;
+  if (budget < 8) return '${flat.substring(0, maxChars - 1)}…';
+  final headMax = budget ~/ 2;
+  final tailMax = budget - headMax;
+  var head = flat.substring(0, headMax).trimRight();
+  final lastSpace = head.lastIndexOf(' ');
+  if (lastSpace > headMax ~/ 2) {
+    head = head.substring(0, lastSpace).trimRight();
+  }
+  var tail = flat.substring(flat.length - tailMax).trimLeft();
+  final firstSpace = tail.indexOf(' ');
+  if (firstSpace >= 0 && tail.length - firstSpace - 1 >= tailMax ~/ 2) {
+    tail = tail.substring(firstSpace + 1).trimLeft();
+  }
+  return '$head$sep$tail';
+}
+
+/// design/514 — join a pinned prompt ahead of the live question.
+/// Leaving [question] blank sends the pinned prompt on its own.
+String combineAiAskPrompt({
+  String? pinnedPrompt,
+  required String question,
+}) {
+  final pin = (pinnedPrompt ?? '').trim();
+  final q = question.trim();
+  if (pin.isEmpty) return q;
+  if (q.isEmpty) return pin;
+  return '$pin\n\n$q';
+}
+
+/// design/514 — resolve the pinned prompt from the saved list (null if removed).
+AiAskPrompt? findPinnedAiAskPrompt(
+  List<AiAskPrompt> prompts,
+  String? pinnedId,
+) {
+  final id = (pinnedId ?? '').trim();
+  if (id.isEmpty) return null;
+  for (final p in prompts) {
+    if (p.id == id) return p;
+  }
+  return null;
 }

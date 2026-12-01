@@ -165,4 +165,100 @@ void main() {
     expect(closed, 2);
     expect(got?.question, '이 그림의 축을 설명해 줘');
   });
+
+  test('design/514 sentence preview keeps short text and trims middle of long text', () {
+    expect(aiAskSentencePreview('The cat sat on the mat.'), 'The cat sat on the mat.');
+    const longSentence =
+        'Platinum nanoparticles encapsulated within hollow carbon nanospheres show durable electrocatalytic oxygen reduction activity.';
+    final preview = aiAskSentencePreview(longSentence, maxChars: 64);
+    expect(preview.length, lessThanOrEqualTo(64));
+    expect(preview, contains(' … '));
+    expect(preview, startsWith('Platinum'));
+    expect(preview, endsWith('activity.'));
+  });
+
+  test('design/514 combineAiAskPrompt joins pinned prompt and question or sends pinned alone', () {
+    expect(
+      combineAiAskPrompt(pinnedPrompt: null, question: '  이 뜻이 뭐야?  '),
+      '이 뜻이 뭐야?',
+    );
+    expect(
+      combineAiAskPrompt(pinnedPrompt: '발표 연습 피드백해줘.', question: '   '),
+      '발표 연습 피드백해줘.',
+    );
+    expect(
+      combineAiAskPrompt(
+        pinnedPrompt: '발표 연습 피드백해줘.',
+        question: '개미는 작다.',
+      ),
+      '발표 연습 피드백해줘.\n\n개미는 작다.',
+    );
+  });
+
+  testWidgets('design/514 pinning in prompt manage shows docked pill, combines or sends alone, and clears',
+      (tester) async {
+    final store = MemoryAiAskPromptStore(
+      seeded: true,
+      initial: const [
+        AiAskPrompt(id: 'p1', body: '단어와 문법을 설명해줘.', createdAt: '2026-12-01'),
+        AiAskPrompt(id: 'p2', body: '위 문장으로 발표 연습할게. 피드백해줘.', createdAt: '2026-12-01'),
+      ],
+    );
+    final asked = <String?>[];
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (context) => TextButton(
+          onPressed: () async {
+            final res = await showAiAskTypeDialog(
+              context: context,
+              sentencePlain:
+                  'Platinum nanoparticles encapsulated within hollow carbon spheres show high catalytic activity.',
+              promptStore: store,
+            );
+            asked.add(res);
+          },
+          child: const Text('open'),
+        ),
+      ),
+    ));
+
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('ai_ask_sentence_quote')), findsOneWidget);
+    expect(find.byKey(const ValueKey('ai_ask_pinned_pill')), findsNothing);
+
+    // Open prompt manage and pin p2.
+    await tester.tap(find.text('관리'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('prompt_pin_p2')));
+    await tester.pumpAndSettle();
+    expect(await store.loadPinnedId(), 'p2');
+
+    // Close manage sheet and see the docked pill above the input box.
+    Navigator.of(tester.element(find.text('프롬프트 관리'))).pop();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('ai_ask_pinned_pill')), findsOneWidget);
+
+    // Type live speech and send -> combined with pinned prompt.
+    await tester.enterText(find.byType(TextField), '개미는 작다.');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pumpAndSettle();
+    expect(asked.last, '위 문장으로 발표 연습할게. 피드백해줘.\n\n개미는 작다.');
+
+    // Reopen -> pin stays active; pressing send with empty input sends pinned prompt alone.
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('ai_ask_pinned_pill')), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.send));
+    await tester.pumpAndSettle();
+    expect(asked.last, '위 문장으로 발표 연습할게. 피드백해줘.');
+
+    // Reopen -> clear pin via × button on the pill.
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('ai_ask_pinned_clear')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('ai_ask_pinned_pill')), findsNothing);
+    expect(await store.loadPinnedId(), isNull);
+  });
 }

@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sentence_reading/api/ai_ask_prompt_models.dart';
 import 'package:sentence_reading/api/ai_ask_prompt_store.dart';
 import 'package:sentence_reading/api/voice_ask_models.dart';
 import 'package:sentence_reading/services/live_caption.dart';
@@ -355,5 +356,66 @@ void main() {
     await tester.pump(ms(300));
     expect(find.textContaining('마이크를 찾지 못했어요'), findsOneWidget);
     expect(find.textContaining('허용한 뒤'), findsNothing);
+  });
+
+  testWidgets('design/514 voice overlay shows the pinned prompt while listening and combines on send',
+      (tester) async {
+    final mic = _FakeMic();
+    final store = MemoryAiAskPromptStore(
+      seeded: true,
+      pinnedId: 'p1',
+      initial: const [
+        AiAskPrompt(
+          id: 'p1',
+          body: '발표 연습할게. 내 설명 피드백해줘.',
+          createdAt: '2026-12-01',
+        ),
+      ],
+    );
+    String? sent;
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (context) => TextButton(
+          onPressed: () async {
+            sent = await showAiAskTypeDialog(
+              context: context,
+              sentencePlain: 'Ants are small.',
+              promptStore: store,
+              listenFirst: true,
+              voice: VoiceAskSource(
+                sentence: 'Ants are small.',
+                transcribe: (take, sentence) async =>
+                    const VoiceAskHeard('개미는 작고 환경에 잘 적응합니다.'),
+                newMic: () => mic,
+              ),
+            );
+          },
+          child: const Text('open'),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('open'));
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(ms(300));
+    expect(find.byType(VoiceAskOverlay), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('voice_ask_pinned_prompt')),
+        matching: find.text('발표 연습할게. 내 설명 피드백해줘.'),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pump();
+    await tester.pump(ms(300));
+    expect(find.byType(VoiceAskOverlay), findsNothing);
+    expect(find.byKey(const ValueKey('ai_ask_pinned_pill')), findsOneWidget);
+    expect(find.text('개미는 작고 환경에 잘 적응합니다.'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.send));
+    await tester.pumpAndSettle();
+    expect(sent, '발표 연습할게. 내 설명 피드백해줘.\n\n개미는 작고 환경에 잘 적응합니다.');
   });
 }

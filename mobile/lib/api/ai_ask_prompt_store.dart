@@ -15,6 +15,11 @@ abstract class AiAskPromptStore {
   Future<bool> isSeeded();
 
   Future<void> setSeeded(bool value);
+
+  /// design/514 — at most one saved prompt is pinned as the active prefix.
+  Future<String?> loadPinnedId();
+
+  Future<void> setPinnedId(String? id);
 }
 
 class PrefsAiAskPromptStore implements AiAskPromptStore {
@@ -63,11 +68,38 @@ class PrefsAiAskPromptStore implements AiAskPromptStore {
     final p = await _ready();
     await p.setBool(kAiAskSeededPrefsKey, value);
   }
+
+  @override
+  Future<String?> loadPinnedId() async {
+    final p = await _ready();
+    final raw = (p.getString(kAiAskPinnedPromptIdPrefsKey) ?? '').trim();
+    return raw.isEmpty ? null : raw;
+  }
+
+  @override
+  Future<void> setPinnedId(String? id) async {
+    final p = await _ready();
+    final clean = (id ?? '').trim();
+    if (clean.isEmpty) {
+      await p.remove(kAiAskPinnedPromptIdPrefsKey);
+    } else {
+      await p.setString(kAiAskPinnedPromptIdPrefsKey, clean);
+    }
+  }
 }
 
 class MemoryAiAskPromptStore implements AiAskPromptStore {
-  List<AiAskPrompt> _prompts = [];
-  bool _seeded = false;
+  MemoryAiAskPromptStore({
+    List<AiAskPrompt>? initial,
+    bool seeded = false,
+    String? pinnedId,
+  })  : _prompts = initial == null ? [] : List.of(initial),
+        _seeded = seeded,
+        _pinnedId = pinnedId;
+
+  List<AiAskPrompt> _prompts;
+  bool _seeded;
+  String? _pinnedId;
 
   @override
   Future<List<AiAskPrompt>> load() async => List.unmodifiable(_prompts);
@@ -83,6 +115,15 @@ class MemoryAiAskPromptStore implements AiAskPromptStore {
   @override
   Future<void> setSeeded(bool value) async {
     _seeded = value;
+  }
+
+  @override
+  Future<String?> loadPinnedId() async => _pinnedId;
+
+  @override
+  Future<void> setPinnedId(String? id) async {
+    final clean = (id ?? '').trim();
+    _pinnedId = clean.isEmpty ? null : clean;
   }
 }
 
