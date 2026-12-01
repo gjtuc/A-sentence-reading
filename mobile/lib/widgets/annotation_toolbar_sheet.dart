@@ -81,9 +81,6 @@ class _AnnotationToolbarBody extends StatefulWidget {
 }
 
 class _AnnotationToolbarBodyState extends State<_AnnotationToolbarBody> {
-  late String _color;
-  late final TextEditingController _noteCtrl;
-  String? _existingId;
   List<AiAskPrompt> _prompts = const [];
   String? _pinnedId;
   final ValueNotifier<String?> _pinnedBody = ValueNotifier(null);
@@ -92,18 +89,14 @@ class _AnnotationToolbarBodyState extends State<_AnnotationToolbarBody> {
   @override
   void initState() {
     super.initState();
-    final first = widget.existing.isNotEmpty ? widget.existing.first : null;
-    _color = first?.color ?? 'yellow';
-    _existingId = first?.id;
-    _noteCtrl = TextEditingController(text: first?.note ?? '');
-    _loadPrompts();
+    _loadPrompts(pullRemote: true);
   }
 
   void _syncPinned() {
     _pinnedBody.value = findPinnedAiAskPrompt(_prompts, _pinnedId)?.body;
   }
 
-  Future<void> _loadPrompts() async {
+  Future<void> _loadPrompts({bool pullRemote = false}) async {
     final list = await loadAiAskPromptsEnsuringSeed(widget.promptStore);
     final pinnedId = await widget.promptStore.loadPinnedId();
     if (!mounted) return;
@@ -113,6 +106,19 @@ class _AnnotationToolbarBodyState extends State<_AnnotationToolbarBody> {
       _loadingPrompts = false;
     });
     _syncPinned();
+    if (pullRemote &&
+        widget.promptStore is PrefsAiAskPromptStore &&
+        AiAskPromptSync.instance.isBound) {
+      unawaited(_refreshFromServer());
+    }
+  }
+
+  Future<void> _refreshFromServer() async {
+    final changed =
+        await AiAskPromptSync.instance.pullFromServer(store: widget.promptStore);
+    if (changed && mounted) {
+      await _loadPrompts();
+    }
   }
 
   Future<void> _clearPinned() async {
@@ -123,15 +129,8 @@ class _AnnotationToolbarBodyState extends State<_AnnotationToolbarBody> {
 
   @override
   void dispose() {
-    _noteCtrl.dispose();
     _pinnedBody.dispose();
     super.dispose();
-  }
-
-  void _needLogin() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('주석을 쓰려면 로그인해 주세요.')),
-    );
   }
 
   Future<void> _managePrompts() async {
@@ -236,105 +235,6 @@ class _AnnotationToolbarBodyState extends State<_AnnotationToolbarBody> {
                     );
                   },
                 ),
-            const SizedBox(height: 8),
-            const Divider(),
-            Text('하이라이트', style: theme.textTheme.titleSmall),
-            const SizedBox(height: 4),
-            Text(
-              widget.canAnnotate
-                  ? '색을 고른 뒤 단어를 문지르세요 (꾹 누를 필요 없음)'
-                  : '하이라이트는 로그인 후 사용할 수 있습니다',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                for (final c in annotationColors)
-                  GestureDetector(
-                    onTap: () {
-                      if (!widget.canAnnotate) {
-                        _needLogin();
-                        return;
-                      }
-                      HapticFeedback.selectionClick();
-                      Navigator.pop(
-                        context,
-                        AnnotationToolbarResult(
-                          action: AnnotationSheetAction.armPaint,
-                          color: c,
-                        ),
-                      );
-                    },
-                    child: Opacity(
-                      opacity: widget.canAnnotate ? 1 : 0.4,
-                      child: Container(
-                        width: 40,
-                        height: 40,
-                        decoration: BoxDecoration(
-                          color: annotationColorValue(c),
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: theme.colorScheme.outlineVariant,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            if (widget.existing.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              TextField(
-                controller: _noteCtrl,
-                enabled: widget.canAnnotate,
-                decoration: const InputDecoration(
-                  labelText: '메모 (선택) — 첫 번째 주석',
-                  border: OutlineInputBorder(),
-                ),
-                maxLines: 3,
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  TextButton(
-                    onPressed: !widget.canAnnotate
-                        ? _needLogin
-                        : () {
-                            Navigator.pop(
-                              context,
-                              AnnotationToolbarResult(
-                                action: AnnotationSheetAction.deleteAll,
-                                color: _color,
-                                existingId: _existingId,
-                              ),
-                            );
-                          },
-                    child: const Text('이 문장 주석 전부 삭제'),
-                  ),
-                  const Spacer(),
-                  FilledButton(
-                    onPressed: !widget.canAnnotate
-                        ? _needLogin
-                        : () {
-                            HapticFeedback.mediumImpact();
-                            Navigator.pop(
-                              context,
-                              AnnotationToolbarResult(
-                                action: AnnotationSheetAction.saveMeta,
-                                color: _color,
-                                note: _noteCtrl.text.trim(),
-                                existingId: _existingId,
-                              ),
-                            );
-                          },
-                    child: const Text('메모 저장'),
-                  ),
-                ],
-              ),
-            ],
           ],
         ),
       ),
@@ -719,7 +619,7 @@ class _AiAskTypeDialogState extends State<_AiAskTypeDialog> {
   @override
   void initState() {
     super.initState();
-    unawaited(_loadPrompts());
+    unawaited(_loadPrompts(pullRemote: true));
   }
 
   @override
@@ -732,7 +632,7 @@ class _AiAskTypeDialogState extends State<_AiAskTypeDialog> {
     _pinnedBody.value = findPinnedAiAskPrompt(_prompts, _pinnedId)?.body;
   }
 
-  Future<void> _loadPrompts() async {
+  Future<void> _loadPrompts({bool pullRemote = false}) async {
     final list = await loadAiAskPromptsEnsuringSeed(widget.store);
     final pinnedId = await widget.store.loadPinnedId();
     if (!mounted) return;
@@ -741,6 +641,19 @@ class _AiAskTypeDialogState extends State<_AiAskTypeDialog> {
       _pinnedId = pinnedId;
     });
     _syncPinned();
+    if (pullRemote &&
+        widget.store is PrefsAiAskPromptStore &&
+        AiAskPromptSync.instance.isBound) {
+      unawaited(_refreshFromServer());
+    }
+  }
+
+  Future<void> _refreshFromServer() async {
+    final changed =
+        await AiAskPromptSync.instance.pullFromServer(store: widget.store);
+    if (changed && mounted) {
+      await _loadPrompts();
+    }
   }
 
   Future<void> _clearPinned() async {
@@ -886,7 +799,7 @@ class _FigureAiAskDialogState extends State<_FigureAiAskDialog> {
   @override
   void initState() {
     super.initState();
-    unawaited(_loadPrompts());
+    unawaited(_loadPrompts(pullRemote: true));
   }
 
   @override
@@ -899,7 +812,7 @@ class _FigureAiAskDialogState extends State<_FigureAiAskDialog> {
     _pinnedBody.value = findPinnedAiAskPrompt(_prompts, _pinnedId)?.body;
   }
 
-  Future<void> _loadPrompts() async {
+  Future<void> _loadPrompts({bool pullRemote = false}) async {
     final list = await loadAiAskPromptsEnsuringSeed(widget.store);
     final pinnedId = await widget.store.loadPinnedId();
     if (!mounted) return;
@@ -908,6 +821,19 @@ class _FigureAiAskDialogState extends State<_FigureAiAskDialog> {
       _pinnedId = pinnedId;
     });
     _syncPinned();
+    if (pullRemote &&
+        widget.store is PrefsAiAskPromptStore &&
+        AiAskPromptSync.instance.isBound) {
+      unawaited(_refreshFromServer());
+    }
+  }
+
+  Future<void> _refreshFromServer() async {
+    final changed =
+        await AiAskPromptSync.instance.pullFromServer(store: widget.store);
+    if (changed && mounted) {
+      await _loadPrompts();
+    }
   }
 
   Future<void> _clearPinned() async {

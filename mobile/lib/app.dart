@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'screens/home_shell.dart';
 import 'services/error_reporter.dart';
+import 'api/ai_ask_prompt_store.dart';
 import 'api/practice_cloud_sync.dart';
 import 'services/evidence_bus.dart';
 import 'services/notes_local_archive.dart';
@@ -115,6 +116,7 @@ class _SentenceReadingAppState extends State<SentenceReadingApp> {
       _citePanel.setThisPaperServerAvailable(false);
       _bookmarks.clearSession();
       _annotations.clearSession();
+      AiAskPromptSync.instance.clearSession();
       asrPracticeCloudSync?.clearSession();
       _notesArchive.bindUid(null);
       // design/133 — AccessWaiting-only shell never mounts LibraryScreen, so
@@ -141,6 +143,7 @@ class _SentenceReadingAppState extends State<SentenceReadingApp> {
     await _citePanel.bindUid(uid);
     await _bookmarks.bindUid(uid);
     await _annotations.bindUid(uid);
+    AiAskPromptSync.instance.bindClient(_auth.client, uid: uid);
     await asrPracticeCloudSync?.bindUid(uid);
     try {
       final st = await _auth.client.fetchStatus();
@@ -169,8 +172,9 @@ class _SentenceReadingAppState extends State<SentenceReadingApp> {
       // design/169 — evidence bus kill via status (missing → off).
       asrEvidenceBus?.setEnabled(st.evidenceBus);
       // design/187 — pull migrates once when local SoT; else legacy sync.
+      // design/515 — sentence highlights & highlight sync removed; share AI prompts instead.
       unawaited(_bookmarks.pullFromServer());
-      unawaited(_annotations.pullFromServer());
+      unawaited(AiAskPromptSync.instance.pullFromServer());
       unawaited(asrPracticeCloudSync?.ensurePulled(force: true));
       if (st.notesLocalSot) {
         unawaited(

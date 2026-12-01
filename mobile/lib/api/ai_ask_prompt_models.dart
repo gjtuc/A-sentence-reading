@@ -4,6 +4,7 @@ library;
 const kAiAskPromptsPrefsKey = 'asr.ai_ask_prompts.v1';
 const kAiAskSeededPrefsKey = 'asr.ai_ask_prompts.seeded_v1';
 const kAiAskPinnedPromptIdPrefsKey = 'asr.ai_ask_pinned_prompt_id.v1';
+const kAiAskPromptsUpdatedAtPrefsKey = 'asr.ai_ask_prompts.updated_at.v1';
 
 const kAiAskSeedPromptBody = '이 문장에 포함된 단어와 문법을 설명해줘.';
 
@@ -140,4 +141,44 @@ AiAskPrompt? findPinnedAiAskPrompt(
     if (p.id == id) return p;
   }
   return null;
+}
+
+/// design/515 — remote snapshot returned by GET / PUT `/api/ai-prompts`.
+class AiPromptsRemote {
+  const AiPromptsRemote({
+    required this.hasData,
+    required this.prompts,
+    required this.pinnedId,
+    required this.updatedAt,
+    this.applied = true,
+  });
+
+  final bool hasData;
+  final List<AiAskPrompt> prompts;
+  final String? pinnedId;
+  final String? updatedAt;
+  final bool applied;
+
+  static AiPromptsRemote fromJson(Map<String, dynamic> body) {
+    final out = <AiAskPrompt>[];
+    final raw = body['prompts'];
+    if (raw is List) {
+      for (final item in raw) {
+        final p = AiAskPrompt.fromJson(item);
+        if (p != null) out.add(p);
+      }
+    }
+    final pinRaw = body['pinned_id'];
+    final pin = pinRaw is String && pinRaw.trim().isNotEmpty ? pinRaw.trim() : null;
+    final atRaw = body['updated_at'];
+    final at = atRaw is String && atRaw.trim().isNotEmpty ? atRaw.trim() : null;
+    final hasData = body.containsKey('has_data') ? body['has_data'] == true : at != null;
+    return AiPromptsRemote(
+      hasData: hasData,
+      prompts: out,
+      pinnedId: pin,
+      updatedAt: at,
+      applied: body['applied'] != false,
+    );
+  }
 }

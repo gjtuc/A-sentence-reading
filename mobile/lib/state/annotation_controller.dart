@@ -214,14 +214,18 @@ class AnnotationController extends ChangeNotifier {
     });
   }
 
-  /// design/187 E — paper slice for transfer pack (`user/annotations.json`).
+  /// design/187 E · design/515 — paper slice for transfer pack: figure ink only
+  /// (sentence highlights are no longer shared).
   Uint8List? exportPaperPackBytes(String cacheId) {
     final cid = cacheId.trim();
     if (cid.isEmpty) return null;
     final paper = _store.papers[annotationPaperKey(cid)];
-    if (paper == null) return null;
-    if (paper.sentences.isEmpty && paper.figures.isEmpty) return null;
-    return Uint8List.fromList(utf8.encode(jsonEncode(paper.toJson())));
+    if (paper == null || paper.figures.isEmpty) return null;
+    final figuresOnly = PaperAnnotations(
+      sentences: const {},
+      figures: paper.figures,
+    );
+    return Uint8List.fromList(utf8.encode(jsonEncode(figuresOnly.toJson())));
   }
 
   /// design/187 E — restore paper slice from transfer pack.

@@ -197,8 +197,9 @@ void main() {
     final ai = tester.getTopLeft(find.text('AI로 묻기')).dy;
     final sentence = tester.getTopLeft(find.text('The cat sat on the mat.')).dy;
     final box = tester.getTopLeft(find.byType(AiAskQuestionField)).dy;
-    final paint = tester.getTopLeft(find.text('하이라이트')).dy;
-    expect(ai < sentence && sentence < box && box < paint, isTrue);
+    // design/515 — sentence highlight controls removed from the sheet.
+    expect(find.text('하이라이트'), findsNothing);
+    expect(ai < sentence && sentence < box, isTrue);
   });
   testWidgets('design/472 the change plays even when the system asks for less motion', (tester) async {
     Widget at(int key, int dir) => MediaQuery(

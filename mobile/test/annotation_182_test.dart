@@ -261,4 +261,67 @@ void main() {
     expect(find.byKey(const ValueKey('ai_ask_pinned_pill')), findsNothing);
     expect(await store.loadPinnedId(), isNull);
   });
+
+  testWidgets('design/515 toolbar sheet shows AI ask without highlight controls',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (context) => TextButton(
+          onPressed: () => showAnnotationToolbarSheet(
+            context: context,
+            promptStore: MemoryAiAskPromptStore(),
+            sentencePlain: 'Ants are small.',
+          ),
+          child: const Text('open'),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.text('AI로 묻기'), findsOneWidget);
+    expect(find.text('Ants are small.'), findsOneWidget);
+    expect(find.text('하이라이트'), findsNothing);
+    expect(find.text('메모 저장'), findsNothing);
+  });
+
+  test('design/515 prompt sync pulls newer remote list+pin and pushes local edits', () async {
+    AiPromptsRemote remote = const AiPromptsRemote(
+      hasData: true,
+      prompts: [
+        AiAskPrompt(id: 'p_pc', body: 'PC에서 만든 발표 프롬프트', createdAt: '2026-12-01T00:00:00Z'),
+      ],
+      pinnedId: 'p_pc',
+      updatedAt: '2026-12-01T05:00:00Z',
+    );
+    var pushes = 0;
+    AiAskPromptSync.instance.bindForTest(
+      uid: 'u_515',
+      fetch: () async => remote,
+      push: ({required prompts, required pinnedId, required updatedAt}) async {
+        pushes++;
+        remote = AiPromptsRemote(
+          hasData: true,
+          prompts: prompts,
+          pinnedId: pinnedId,
+          updatedAt: updatedAt,
+        );
+        return remote;
+      },
+    );
+    addTearDown(AiAskPromptSync.instance.clearSession);
+
+    // Fresh phone seeds locally (no updatedAt), then pulls remote PC prompt + pin.
+    final phone = MemoryAiAskPromptStore(syncWhenBound: true);
+    await loadAiAskPromptsEnsuringSeed(phone);
+    final changed = await AiAskPromptSync.instance.pullFromServer(store: phone);
+    expect(changed, isTrue);
+    expect((await phone.load()).map((e) => e.id).toList(), ['p_pc']);
+    expect(await phone.loadPinnedId(), 'p_pc');
+
+    // Unpinning on phone pushes pinnedId=null to server.
+    await phone.setPinnedId(null);
+    await Future<void>.delayed(Duration.zero);
+    expect(pushes, greaterThanOrEqualTo(1));
+    expect(remote.pinnedId, isNull);
+  });
 }

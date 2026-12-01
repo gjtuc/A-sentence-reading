@@ -462,6 +462,7 @@
 | 425 | [425-full-screen-both-windows.md](425-full-screen-both-windows.md) | 한 창을 전체 화면으로 하면 다른 창도 같이 (클릭 권한 넘기기). 안 되는 브라우저는 그 창을 한 번 누를 때. 풀 때도 같이 풀린다 (0.3.456) |
 | 426 | [426-figure-blink-and-pair-hello.md](426-figure-blink-and-pair-hello.md) | 다른 것이 로딩될 때 그림이 깜빡이던 것: 같은 그림은 같은 바이트를 다시 쓴다. 그림 창이 문장 창에 인사해서 문장 창 → 그림 창 전체 화면도 따라간다 (0.3.457) |
 | 427 | [427-one-click-one-window.md](427-one-click-one-window.md) | 크롬에서 재 보니 클릭 한 번은 창 하나만 전체 화면으로 만든다. 다른 창은 안내를 띄우고 아무 데나 한 번 누르면 전체 화면 (그 클릭은 앱에 안 감). 풀기는 바로 같이 (0.3.458) |
+| 515 | [515-ai-prompts-sync-and-drop-highlights.md](515-ai-prompts-sync-and-drop-highlights.md) | AI 프롬프트 목록과 핀 고정 상태를 PC·모바일 계정에 공유. 문장 하이라이트 UI·동기화·전송 묶음 공유 제거 (0.3.523) |
 | 514 | [514-ai-ask-pinned-prompt.md](514-ai-ask-pinned-prompt.md) | AI 묻기 프롬프트 핀 고정: 원문 1줄 인용, 입력칸 위 핀 박스, 음성 듣기 화면 배너. 비우고 보내면 질문, 말을 붙이면 프롬프트+내 말로 전송 (0.3.522) |
 | 513 | [513-click-speed-new-pc.md](513-click-speed-new-pc.md) | 01 의 Python 테스트를 코어 수만큼 나눠 돌린다 (28분 → 4분). 앱 빌드가 끝 줄 뒤 멈추면 02 가 60초 뒤 끊고 설치로 넘어간다 |
 | 512 | [512-housekeeping-on-short-instances.md](512-housekeeping-on-short-instances.md) | 정리 작업(분석 임시 파일·로그·TTS 캐시)이 서버가 켜지고 2분 뒤 처음 돈다. 1~6시간을 먼저 자서 15분 만에 꺼지는 서버에서 한 번도 안 돌았다. 14일 넘게 멈춘 분석은 원본째 지운다 (0.3.521) |

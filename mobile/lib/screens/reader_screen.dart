@@ -1707,49 +1707,16 @@ class _SentencePanel extends StatelessWidget {
                                       web,
                                       Theme.of(context).textTheme.titleMedium ??
                                           const TextStyle(fontSize: 18)),
-                                  annotations: annotations
-                                      .activeForSentenceKey(sentKey),
-                                  paintMode:
-                                      annotations.isPaintingSentence(sentKey),
-                                  paintColor: annotations.paintColor,
-                                  previewStart: annotations.paintPreviewStart,
-                                  previewEnd: annotations.paintPreviewEnd,
-                                  onPaintPreview: (a, b) =>
-                                      annotations.setPaintPreview(a, b),
-                                  onPaintCancel: () =>
-                                      annotations.clearSentencePaint(),
+                                  annotations: const [],
+                                  paintMode: false,
+                                  paintColor: null,
+                                  previewStart: null,
+                                  previewEnd: null,
+                                  onPaintPreview: null,
+                                  onPaintCancel: null,
                                   clauseBreaks:
                                       WebReadingPrefs.instance.clauseBreaks,
-                                  onPaintCommitted: (start, end) async {
-                                    final key = sentKey;
-                                    if (key == null) {
-                                      annotations.clearSentencePaint();
-                                      return;
-                                    }
-                                    if (!annotations.isPaintingAtIndex(
-                                      session.sentenceIndex,
-                                    )) {
-                                      annotations.clearSentencePaint();
-                                      return;
-                                    }
-                                    final color =
-                                        annotations.paintColor ?? 'yellow';
-                                    final plain =
-                                        annotationPlainForSentence(cur.text);
-                                    final ok =
-                                        await annotations.addPartialHighlight(
-                                      sentenceKey: key,
-                                      sentenceId: cur.id,
-                                      color: color,
-                                      plain: plain,
-                                      start: start,
-                                      end: end,
-                                    );
-                                    annotations.clearSentencePaint();
-                                    if (ok && context.mounted) {
-                                      HapticFeedback.mediumImpact();
-                                    }
-                                  },
+                                  onPaintCommitted: null,
                                 )),
                                 if (cur.equations.isNotEmpty)
                                   SentenceEquations(

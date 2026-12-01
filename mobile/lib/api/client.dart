@@ -30,6 +30,7 @@ import '../practice_rhythm/follow_span.dart';
 import '../services/figure_png_cache.dart';
 import 'oauth_models.dart';
 import 'access_models.dart';
+import 'ai_ask_prompt_models.dart';
 import 'ingest_models.dart';
 
 /// design/85 · 405 — which page the emailed login link opens: the Android app
@@ -2471,6 +2472,36 @@ throw AsrApiException(
         )
         .timeout(const Duration(seconds: 15));
     _decodeObject(res, 'paper-labels-put');
+  }
+
+  /// design/515 — per-account AI ask prompts + pinned prompt ID.
+  Future<AiPromptsRemote> fetchAiPrompts() async {
+    final res = await _http
+        .get(_uri('/api/ai-prompts'), headers: await _headers())
+        .timeout(const Duration(seconds: 15));
+    final body = _decodeObject(res, 'ai-prompts');
+    return AiPromptsRemote.fromJson(body);
+  }
+
+  /// design/515 — save this account's AI ask prompts + pinned prompt ID.
+  Future<AiPromptsRemote> pushAiPrompts({
+    required List<AiAskPrompt> prompts,
+    required String? pinnedId,
+    required String updatedAt,
+  }) async {
+    final res = await _http
+        .put(
+          _uri('/api/ai-prompts'),
+          headers: await _headers(jsonBody: true),
+          body: jsonEncode({
+            'prompts': prompts.map((e) => e.toJson()).toList(),
+            'pinned_id': pinnedId,
+            'updated_at': updatedAt,
+          }),
+        )
+        .timeout(const Duration(seconds: 15));
+    final body = _decodeObject(res, 'ai-prompts-put');
+    return AiPromptsRemote.fromJson(body);
   }
 
   /// design/442 — mark or un-mark one paper as read to the end.
