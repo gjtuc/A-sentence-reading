@@ -21,6 +21,7 @@ import '../state/bookmark_controller.dart';
 import '../api/annotation_models.dart';
 import '../api/annotation_plain.dart';
 import '../api/ai_ask.dart';
+import '../api/ai_ask_prompt_models.dart';
 import '../state/annotation_controller.dart';
 import '../state/library_controller.dart';
 import '../state/shadowing_controller.dart';
@@ -616,6 +617,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
       ]),
       builder: (context, _) {
         final s = library.session;
+        LastSentenceAiAskMemory.instance.syncScope(
+          paperId: s?.isValid == true ? s!.cacheId : null,
+          sentenceIndex: s?.isValid == true ? s!.sentenceIndex : null,
+        );
         if (s == null || !s.isValid) {
           // design/225-U — still show upload chrome when auto-open / empty reader.
           return Column(
@@ -1168,17 +1173,34 @@ class _ReaderScreenState extends State<ReaderScreen> {
       }());
       return KeyEventResult.handled;
     }
-    final cur = widget.library.session?.currentSentence;
-    if (cur == null) return KeyEventResult.ignored;
+    final session = widget.library.session;
+    final cur = session?.currentSentence;
+    if (session == null || cur == null) return KeyEventResult.ignored;
     final plain = annotationPlainForSentence(cur.text);
+    final lastQuestion = LastSentenceAiAskMemory.instance.questionFor(
+      paperId: session.cacheId,
+      sentenceIndex: session.sentenceIndex,
+      sentencePlain: plain,
+    );
+    String? submittedUserQuestion;
     unawaited(() async {
       final q = await showAiAskTypeDialog(
         context: context,
         sentencePlain: plain,
         voice: _voiceAsk(widget.client, plain),
         listenFirst: speak,
+        lastQuestion: lastQuestion,
+        onUserQuestion: (raw) => submittedUserQuestion = raw,
       );
       if (q == null || !mounted) return;
+      if (submittedUserQuestion != null) {
+        LastSentenceAiAskMemory.instance.remember(
+          paperId: session.cacheId,
+          sentenceIndex: session.sentenceIndex,
+          sentencePlain: plain,
+          userQuestion: submittedUserQuestion!,
+        );
+      }
       await _askAiAbout(context, sentencePlain: plain, promptBody: q);
     }());
     return KeyEventResult.handled;
@@ -3383,13 +3405,20 @@ Future<void> _handleSentenceAnnotateLongPress(
   if (key == null) return;
   final cur = session.currentSentence;
   if (cur == null) return;
+  final plain = annotationPlainForSentence(cur.text);
   final existing = annotations.activeForSentenceKey(key);
+  final lastQuestion = LastSentenceAiAskMemory.instance.questionFor(
+    paperId: session.cacheId,
+    sentenceIndex: session.sentenceIndex,
+    sentencePlain: plain,
+  );
   final result = await showAnnotationToolbarSheet(
     context: context,
     existing: existing,
     canAnnotate: annotations.canAnnotate,
-    sentencePlain: annotationPlainForSentence(cur.text),
-    voice: _voiceAsk(client, annotationPlainForSentence(cur.text)),
+    sentencePlain: plain,
+    voice: _voiceAsk(client, plain),
+    lastQuestion: lastQuestion,
   );
   if (result == null || !context.mounted) return;
 
@@ -3427,9 +3456,17 @@ Future<void> _handleSentenceAnnotateLongPress(
       HapticFeedback.mediumImpact();
       return;
     case AnnotationSheetAction.askAi:
+      if (result.userQuestion != null) {
+        LastSentenceAiAskMemory.instance.remember(
+          paperId: session.cacheId,
+          sentenceIndex: session.sentenceIndex,
+          sentencePlain: plain,
+          userQuestion: result.userQuestion!,
+        );
+      }
       await _askAiAbout(
         context,
-        sentencePlain: annotationPlainForSentence(cur.text),
+        sentencePlain: plain,
         promptBody: result.promptBody ?? '',
       );
       return;

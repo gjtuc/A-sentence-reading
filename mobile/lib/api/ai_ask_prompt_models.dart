@@ -143,6 +143,121 @@ AiAskPrompt? findPinnedAiAskPrompt(
   return null;
 }
 
+/// design/516 — canonical display & swipe order: pinned prompt first (if any),
+/// followed by the remaining prompts in the user's saved order.
+List<AiAskPrompt> orderAiAskPromptsForPin(
+  List<AiAskPrompt> prompts,
+  String? pinnedId,
+) {
+  final pinned = findPinnedAiAskPrompt(prompts, pinnedId);
+  if (pinned == null) return List.of(prompts);
+  return [
+    pinned,
+    for (final p in prompts)
+      if (p.id != pinned.id) p,
+  ];
+}
+
+/// design/516 — wrap-around step helper for swiping the prompt pill.
+int stepPromptCycleIndex({
+  required int current,
+  required int count,
+  required int delta,
+}) {
+  if (count <= 0) return 0;
+  return ((current + delta) % count + count) % count;
+}
+
+/// design/516 — reorder only non-pinned prompts while keeping any pinned
+/// prompt locked at index 0. [oldIndex] and [newIndex] are indices within the
+/// non-pinned slice (matching Flutter's ReorderableListView semantics).
+List<AiAskPrompt> reorderNonPinnedPrompts(
+  List<AiAskPrompt> prompts, {
+  required String? pinnedId,
+  required int oldIndex,
+  required int newIndex,
+}) {
+  final ordered = orderAiAskPromptsForPin(prompts, pinnedId);
+  final pinned = findPinnedAiAskPrompt(ordered, pinnedId);
+  final others = [
+    for (final p in ordered)
+      if (pinned == null || p.id != pinned.id) p,
+  ];
+  if (oldIndex < 0 || oldIndex >= others.length) return ordered;
+  var target = newIndex;
+  if (target > oldIndex) target -= 1;
+  if (target < 0) target = 0;
+  if (target >= others.length) target = others.length - 1;
+  final moved = others.removeAt(oldIndex);
+  others.insert(target, moved);
+  return [
+    if (pinned != null) pinned,
+    ...others,
+  ];
+}
+
+/// design/516 — in-memory recall of the user's last typed/spoken explanation
+/// while staying on the same sentence without leaving or closing the app.
+class LastSentenceAiAskMemory {
+  LastSentenceAiAskMemory._();
+
+  static final LastSentenceAiAskMemory instance = LastSentenceAiAskMemory._();
+
+  String? _paperId;
+  int? _sentenceIndex;
+  String? _sentencePlain;
+  String _question = '';
+
+  /// Clears stored text as soon as the reader leaves this sentence/paper,
+  /// so navigating away and returning starts fresh.
+  void syncScope({
+    required String? paperId,
+    required int? sentenceIndex,
+  }) {
+    if (_paperId == null) return;
+    if (_paperId != paperId || _sentenceIndex != sentenceIndex) {
+      clear();
+    }
+  }
+
+  void remember({
+    required String paperId,
+    required int sentenceIndex,
+    required String sentencePlain,
+    required String userQuestion,
+  }) {
+    final q = userQuestion.trim();
+    if (q.isEmpty) {
+      clear();
+      return;
+    }
+    _paperId = paperId;
+    _sentenceIndex = sentenceIndex;
+    _sentencePlain = sentencePlain;
+    _question = q;
+  }
+
+  String questionFor({
+    required String paperId,
+    required int sentenceIndex,
+    required String sentencePlain,
+  }) {
+    if (_paperId != paperId ||
+        _sentenceIndex != sentenceIndex ||
+        _sentencePlain != sentencePlain) {
+      return '';
+    }
+    return _question;
+  }
+
+  void clear() {
+    _paperId = null;
+    _sentenceIndex = null;
+    _sentencePlain = null;
+    _question = '';
+  }
+}
+
 /// design/515 — remote snapshot returned by GET / PUT `/api/ai-prompts`.
 class AiPromptsRemote {
   const AiPromptsRemote({

@@ -18,6 +18,7 @@ Future<AnnotationToolbarResult?> showAnnotationToolbarSheet({
   AiAskPromptStore? promptStore,
   String sentencePlain = '',
   VoiceAskSource? voice,
+  String lastQuestion = '',
 }) {
   return showModalBottomSheet<AnnotationToolbarResult>(
     context: context,
@@ -30,6 +31,7 @@ Future<AnnotationToolbarResult?> showAnnotationToolbarSheet({
         promptStore: promptStore ?? PrefsAiAskPromptStore(),
         sentencePlain: sentencePlain,
         voice: voice,
+        lastQuestion: lastQuestion,
       );
     },
   );
@@ -49,6 +51,7 @@ class AnnotationToolbarResult {
     this.note = '',
     this.existingId,
     this.promptBody,
+    this.userQuestion,
   });
 
   final AnnotationSheetAction action;
@@ -56,9 +59,82 @@ class AnnotationToolbarResult {
   final String note;
   final String? existingId;
   final String? promptBody;
+  final String? userQuestion;
 
   /// Back-compat for callers that only checked [delete].
   bool get delete => action == AnnotationSheetAction.deleteAll;
+}
+
+/// design/516 — ephemeral active prompt selection for a single AI-ask open:
+/// starts on the saved pinned prompt, swipes across [pinned, ...others],
+/// and dismisses with × for this ask only without clearing the saved pin.
+class _PromptCycleController {
+  List<AiAskPrompt> ordered = const [];
+  String? savedPinnedId;
+  String? activeId;
+  bool dismissed = false;
+  final ValueNotifier<String?> activeBody = ValueNotifier(null);
+
+  void dispose() => activeBody.dispose();
+
+  void applyLoaded(
+    List<AiAskPrompt> prompts,
+    String? pinnedId, {
+    bool resetToPin = false,
+  }) {
+    savedPinnedId = pinnedId;
+    ordered = orderAiAskPromptsForPin(prompts, pinnedId);
+    if (resetToPin) {
+      dismissed = false;
+      activeId = findPinnedAiAskPrompt(ordered, pinnedId)?.id;
+    } else if (dismissed) {
+      activeId = null;
+    } else {
+      final keepActive =
+          activeId != null && ordered.any((p) => p.id == activeId);
+      if (!keepActive) {
+        activeId = findPinnedAiAskPrompt(ordered, pinnedId)?.id;
+      }
+    }
+    _syncBody();
+  }
+
+  void dismissForThisAsk() {
+    dismissed = true;
+    activeId = null;
+    _syncBody();
+  }
+
+  void step(int delta) {
+    if (ordered.length < 2 || activeId == null) return;
+    final idx = ordered.indexWhere((p) => p.id == activeId);
+    if (idx < 0) return;
+    final nextIdx = stepPromptCycleIndex(
+      current: idx,
+      count: ordered.length,
+      delta: delta,
+    );
+    activeId = ordered[nextIdx].id;
+    _syncBody();
+  }
+
+  bool get canStep => ordered.length >= 2 && activeId != null;
+
+  String? get positionLabel {
+    if (!canStep) return null;
+    final idx = ordered.indexWhere((p) => p.id == activeId);
+    if (idx < 0) return null;
+    return '${idx + 1}/${ordered.length}';
+  }
+
+  List<AiAskPrompt> get otherPrompts => [
+        for (final p in ordered)
+          if (p.id != activeId) p,
+      ];
+
+  void _syncBody() {
+    activeBody.value = findPinnedAiAskPrompt(ordered, activeId)?.body;
+  }
 }
 
 class _AnnotationToolbarBody extends StatefulWidget {
@@ -68,6 +144,7 @@ class _AnnotationToolbarBody extends StatefulWidget {
     required this.promptStore,
     this.sentencePlain = '',
     this.voice,
+    this.lastQuestion = '',
   });
 
   final List<AnnotationEvent> existing;
@@ -75,37 +152,34 @@ class _AnnotationToolbarBody extends StatefulWidget {
   final AiAskPromptStore promptStore;
   final String sentencePlain;
   final VoiceAskSource? voice;
+  final String lastQuestion;
 
   @override
   State<_AnnotationToolbarBody> createState() => _AnnotationToolbarBodyState();
 }
 
 class _AnnotationToolbarBodyState extends State<_AnnotationToolbarBody> {
-  List<AiAskPrompt> _prompts = const [];
-  String? _pinnedId;
-  final ValueNotifier<String?> _pinnedBody = ValueNotifier(null);
+  final _cycle = _PromptCycleController();
+  late String _draft = widget.lastQuestion;
   bool _loadingPrompts = true;
 
   @override
   void initState() {
     super.initState();
-    _loadPrompts(pullRemote: true);
+    _loadPrompts(pullRemote: true, resetToPin: true);
   }
 
-  void _syncPinned() {
-    _pinnedBody.value = findPinnedAiAskPrompt(_prompts, _pinnedId)?.body;
-  }
-
-  Future<void> _loadPrompts({bool pullRemote = false}) async {
+  Future<void> _loadPrompts({
+    bool pullRemote = false,
+    bool resetToPin = false,
+  }) async {
     final list = await loadAiAskPromptsEnsuringSeed(widget.promptStore);
     final pinnedId = await widget.promptStore.loadPinnedId();
     if (!mounted) return;
     setState(() {
-      _prompts = list;
-      _pinnedId = pinnedId;
+      _cycle.applyLoaded(list, pinnedId, resetToPin: resetToPin);
       _loadingPrompts = false;
     });
-    _syncPinned();
     if (pullRemote &&
         widget.promptStore is PrefsAiAskPromptStore &&
         AiAskPromptSync.instance.isBound) {
@@ -121,15 +195,18 @@ class _AnnotationToolbarBodyState extends State<_AnnotationToolbarBody> {
     }
   }
 
-  Future<void> _clearPinned() async {
-    setState(() => _pinnedId = null);
-    _pinnedBody.value = null;
-    await widget.promptStore.setPinnedId(null);
+  void _dismissForThisAsk() {
+    setState(() => _cycle.dismissForThisAsk());
+  }
+
+  void _stepPrompt(int delta) {
+    HapticFeedback.selectionClick();
+    setState(() => _cycle.step(delta));
   }
 
   @override
   void dispose() {
-    _pinnedBody.dispose();
+    _cycle.dispose();
     super.dispose();
   }
 
@@ -137,25 +214,28 @@ class _AnnotationToolbarBodyState extends State<_AnnotationToolbarBody> {
     await _showPromptManage(
       context,
       store: widget.promptStore,
-      initial: _prompts,
-      initialPinnedId: _pinnedId,
+      initial: _cycle.ordered,
+      initialPinnedId: _cycle.savedPinnedId,
       onChanged: (next) {
         if (!mounted) return;
-        setState(() => _prompts = next);
-        _syncPinned();
+        setState(() {
+          _cycle.applyLoaded(next, _cycle.savedPinnedId, resetToPin: true);
+        });
       },
       onPinnedChanged: (nextPinned) {
         if (!mounted) return;
-        setState(() => _pinnedId = nextPinned);
-        _syncPinned();
+        setState(() {
+          _cycle.applyLoaded(_cycle.ordered, nextPinned, resetToPin: true);
+        });
       },
     );
-    await _loadPrompts();
+    await _loadPrompts(resetToPin: true);
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final others = _cycle.otherPrompts;
     return Padding(
       padding: EdgeInsets.fromLTRB(
         16,
@@ -183,14 +263,21 @@ class _AnnotationToolbarBodyState extends State<_AnnotationToolbarBody> {
               const SizedBox(height: 8),
             ],
             AiAskQuestionField(
+              initial: widget.lastQuestion,
+              initialIsReused: widget.lastQuestion.trim().isNotEmpty,
               voice: widget.voice,
-              pinnedPrompt: _pinnedBody,
-              onClearPinned: () => unawaited(_clearPinned()),
-              onAsk: (q) => Navigator.pop(
+              pinnedPrompt: _cycle.activeBody,
+              promptPositionLabel: _cycle.positionLabel,
+              onStepPrompt: _cycle.canStep ? _stepPrompt : null,
+              onClearPinned: _dismissForThisAsk,
+              onDraftChanged: (text) => _draft = text,
+              onAsk: (_) {},
+              onAskDetail: (d) => Navigator.pop(
                 context,
                 AnnotationToolbarResult(
                   action: AnnotationSheetAction.askAi,
-                  promptBody: q,
+                  promptBody: d.combined,
+                  userQuestion: d.rawQuestion,
                 ),
               ),
             ),
@@ -200,7 +287,7 @@ class _AnnotationToolbarBodyState extends State<_AnnotationToolbarBody> {
                 padding: EdgeInsets.symmetric(vertical: 12),
                 child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
               )
-            else if (_prompts.isEmpty)
+            else if (_cycle.ordered.isEmpty)
               Text(
                 '저장된 프롬프트가 없습니다. 관리에서 추가하세요.',
                 style: theme.textTheme.bodySmall?.copyWith(
@@ -208,27 +295,32 @@ class _AnnotationToolbarBodyState extends State<_AnnotationToolbarBody> {
                 ),
               )
             else
-              for (final p in _prompts)
-                if (p.id != _pinnedId)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(
-                      p.body,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: const Icon(Icons.open_in_new, size: 18),
-                    onTap: () {
-                      HapticFeedback.selectionClick();
-                      Navigator.pop(
-                        context,
-                        AnnotationToolbarResult(
-                          action: AnnotationSheetAction.askAi,
-                          promptBody: p.body,
-                        ),
-                      );
-                    },
+              for (final p in others)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    p.body,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                   ),
+                  trailing: const Icon(Icons.open_in_new, size: 18),
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    final raw = _draft.trim();
+                    final combined = combineAiAskPrompt(
+                      pinnedPrompt: p.body,
+                      question: raw,
+                    );
+                    Navigator.pop(
+                      context,
+                      AnnotationToolbarResult(
+                        action: AnnotationSheetAction.askAi,
+                        promptBody: combined,
+                        userQuestion: raw,
+                      ),
+                    );
+                  },
+                ),
           ],
         ),
       ),
@@ -291,17 +383,28 @@ class AiAskQuestionField extends StatefulWidget {
   const AiAskQuestionField({
     super.key,
     required this.onAsk,
+    this.onAskDetail,
+    this.onDraftChanged,
     this.initial = '',
+    this.initialIsReused = false,
     this.autofocus = false,
     this.compact = kIsWeb,
     this.voice,
     this.listenFirst = false,
     this.pinnedPrompt,
+    this.promptPositionLabel,
+    this.onStepPrompt,
     this.onClearPinned,
   });
 
   final ValueChanged<String> onAsk;
+  final ValueChanged<({String combined, String rawQuestion})>? onAskDetail;
+  final ValueChanged<String>? onDraftChanged;
   final String initial;
+
+  /// design/516 — true when [initial] came from the user's previous question on
+  /// this same sentence; speaking replaces it instead of appending.
+  final bool initialIsReused;
   final bool autofocus;
 
   /// design/499 — Space on the web reader opens the box already listening.
@@ -312,8 +415,11 @@ class AiAskQuestionField extends StatefulWidget {
   /// design/475 — null hides the microphone.
   final VoiceAskSource? voice;
 
-  /// design/514 — active pinned prompt docked above the input box.
+  /// design/514 · 516 — active prompt docked above the input box, swipeable
+  /// across saved prompts when [onStepPrompt] is provided.
   final ValueListenable<String?>? pinnedPrompt;
+  final String? promptPositionLabel;
+  final ValueChanged<int>? onStepPrompt;
   final VoidCallback? onClearPinned;
 
   @override
@@ -324,11 +430,15 @@ class _AiAskQuestionFieldState extends State<AiAskQuestionField> {
   late final TextEditingController _ctrl =
       TextEditingController(text: widget.initial);
   final FocusNode _focus = FocusNode();
+  late bool _reusedUntouched =
+      widget.initialIsReused && widget.initial.trim().isNotEmpty;
+  double _pillDragDx = 0;
 
   @override
   void initState() {
     super.initState();
     _focus.addListener(_onFocusChange);
+    _ctrl.addListener(_onTextChange);
     if (widget.listenFirst && widget.voice != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) unawaited(_speak());
@@ -340,9 +450,15 @@ class _AiAskQuestionFieldState extends State<AiAskQuestionField> {
     if (mounted) setState(() {});
   }
 
+  void _onTextChange() {
+    widget.onDraftChanged?.call(_ctrl.text);
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
     _focus.removeListener(_onFocusChange);
+    _ctrl.removeListener(_onTextChange);
     _ctrl.dispose();
     _focus.dispose();
     super.dispose();
@@ -350,14 +466,24 @@ class _AiAskQuestionFieldState extends State<AiAskQuestionField> {
 
   String _currentPinned() => (widget.pinnedPrompt?.value ?? '').trim();
 
+  void _clearInput() {
+    if (_reusedUntouched) {
+      setState(() => _reusedUntouched = false);
+    }
+    _ctrl.clear();
+    _focus.requestFocus();
+  }
+
   void _send() {
+    final raw = _ctrl.text.trim();
     final combined = combineAiAskPrompt(
       pinnedPrompt: _currentPinned(),
-      question: _ctrl.text,
+      question: raw,
     );
     if (combined.isEmpty) return;
     // design/498 — a spoken question goes as it is: the AI kept answering a
     // "this may be misheard" line, and the words come out right anyway.
+    widget.onAskDetail?.call((combined: combined, rawQuestion: raw));
     widget.onAsk(combined);
   }
 
@@ -369,13 +495,150 @@ class _AiAskQuestionFieldState extends State<AiAskQuestionField> {
         : voice;
     final text = await showVoiceAskOverlay(context, source: source);
     if (!mounted || text == null || text.trim().isEmpty) return;
-    final had = _ctrl.text.trim();
-    final next = had.isEmpty ? text.trim() : '$had ${text.trim()}';
+    final clean = text.trim();
+    final had = _reusedUntouched ? '' : _ctrl.text.trim();
+    _reusedUntouched = false;
+    final next = had.isEmpty ? clean : '$had $clean';
     _ctrl.value = TextEditingValue(
       text: next,
       selection: TextSelection.collapsed(offset: next.length),
     );
     _focus.requestFocus();
+  }
+
+  Widget _buildPill(BuildContext context, {required String pinned}) {
+    final theme = Theme.of(context);
+    final canStep = widget.onStepPrompt != null;
+    final pill = Container(
+      key: const ValueKey('ai_ask_pinned_pill'),
+      padding: const EdgeInsets.fromLTRB(10, 7, 6, 7),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Icon(
+              Icons.subdirectory_arrow_right,
+              size: 16,
+              color: theme.colorScheme.primary,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 140),
+              child: Align(
+                key: ValueKey(pinned),
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  pinned,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurface,
+                    height: 1.35,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (canStep) ...[
+            const SizedBox(width: 4),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Tooltip(
+                  message: '이전 프롬프트',
+                  child: InkWell(
+                    key: const ValueKey('ai_ask_prompt_prev'),
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => widget.onStepPrompt!(-1),
+                    child: Padding(
+                      padding: const EdgeInsets.all(2),
+                      child: Icon(
+                        Icons.chevron_left,
+                        size: 16,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ),
+                if (widget.promptPositionLabel != null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                    child: Text(
+                      widget.promptPositionLabel!,
+                      key: const ValueKey('ai_ask_prompt_pos'),
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                Tooltip(
+                  message: '다음 프롬프트',
+                  child: InkWell(
+                    key: const ValueKey('ai_ask_prompt_next'),
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => widget.onStepPrompt!(1),
+                    child: Padding(
+                      padding: const EdgeInsets.all(2),
+                      child: Icon(
+                        Icons.chevron_right,
+                        size: 16,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+          if (widget.onClearPinned != null) ...[
+            const SizedBox(width: 2),
+            Tooltip(
+              message: '이번 질문에서 프롬프트 빼기',
+              child: InkWell(
+                key: const ValueKey('ai_ask_pinned_clear'),
+                borderRadius: BorderRadius.circular(12),
+                onTap: widget.onClearPinned,
+                child: Padding(
+                  padding: const EdgeInsets.all(2),
+                  child: Icon(
+                    Icons.close,
+                    size: 16,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+    if (!canStep) return pill;
+    return MouseRegion(
+      cursor: SystemMouseCursors.grab,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onHorizontalDragStart: (_) => _pillDragDx = 0,
+        onHorizontalDragUpdate: (d) => _pillDragDx += d.delta.dx,
+        onHorizontalDragCancel: () => _pillDragDx = 0,
+        onHorizontalDragEnd: (d) {
+          final v = d.primaryVelocity ?? 0;
+          if (v < -120 || _pillDragDx <= -36) {
+            widget.onStepPrompt!(1);
+          } else if (v > 120 || _pillDragDx >= 36) {
+            widget.onStepPrompt!(-1);
+          }
+          _pillDragDx = 0;
+        },
+        child: pill,
+      ),
+    );
   }
 
   Widget _buildField(BuildContext context, {required String pinned}) {
@@ -384,6 +647,7 @@ class _AiAskQuestionFieldState extends State<AiAskQuestionField> {
     // design/498 — big enough to hit without looking.
     final theme = Theme.of(context);
     final iconSize = widget.compact ? 30.0 : 34.0;
+    final hasText = _ctrl.text.isNotEmpty;
     final send = IconButton(
       tooltip: 'Google AI에 묻기',
       iconSize: iconSize,
@@ -391,41 +655,77 @@ class _AiAskQuestionFieldState extends State<AiAskQuestionField> {
       icon: const Icon(Icons.send),
       onPressed: _send,
     );
-    final suffix = widget.voice == null
-        ? send
-        : Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              IconButton(
-                key: const ValueKey('ai_ask_mic'),
-                tooltip: '말로 묻기',
-                iconSize: iconSize,
-                icon: const Icon(Icons.mic_none),
-                onPressed: () => unawaited(_speak()),
+    final suffix = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (hasText)
+          IconButton(
+            key: const ValueKey('ai_ask_input_clear'),
+            tooltip: '입력 지우기',
+            iconSize: 18,
+            color: theme.colorScheme.onSurfaceVariant,
+            icon: const Icon(Icons.cancel_outlined),
+            onPressed: _clearInput,
+          ),
+        if (widget.voice != null)
+          IconButton(
+            key: const ValueKey('ai_ask_mic'),
+            tooltip: '말로 묻기',
+            iconSize: iconSize,
+            icon: const Icon(Icons.mic_none),
+            onPressed: () => unawaited(_speak()),
+          ),
+        send,
+      ],
+    );
+    final reusedCaption = _reusedUntouched
+        ? Padding(
+            key: const ValueKey('ai_ask_reused_hint'),
+            padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+            child: Text(
+              '방금 질문한 내용 · 프롬프트만 바꿔 바로 재질문',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: theme.colorScheme.primary,
               ),
-              send,
-            ],
-          );
+            ),
+          )
+        : null;
     if (pinned.isEmpty) {
-      return TextField(
-        controller: _ctrl,
-        focusNode: _focus,
-        autofocus: widget.autofocus,
-        keyboardType: TextInputType.text,
-        textInputAction: TextInputAction.send,
-        minLines: widget.compact ? 1 : 3,
-        maxLines: widget.compact ? 2 : 5,
-        style: widget.compact ? null : const TextStyle(fontSize: 16),
-        onSubmitted: (_) => _send(),
-        decoration: InputDecoration(
-          hintText: '질문을 입력하고 Enter',
-          border: const OutlineInputBorder(),
-          isDense: widget.compact,
-          suffixIcon: suffix,
-        ),
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (reusedCaption != null) ...[
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: reusedCaption,
+            ),
+          ],
+          TextField(
+            controller: _ctrl,
+            focusNode: _focus,
+            autofocus: widget.autofocus,
+            keyboardType: TextInputType.text,
+            textInputAction: TextInputAction.send,
+            minLines: widget.compact ? 1 : 3,
+            maxLines: widget.compact ? 2 : 5,
+            style: widget.compact ? null : const TextStyle(fontSize: 16),
+            onChanged: (_) {
+              if (_reusedUntouched) setState(() => _reusedUntouched = false);
+            },
+            onSubmitted: (_) => _send(),
+            decoration: InputDecoration(
+              hintText: '질문을 입력하고 Enter',
+              border: const OutlineInputBorder(),
+              isDense: widget.compact,
+              suffixIcon: suffix,
+            ),
+          ),
+        ],
       );
     }
-    // design/514 — unified rounded box with the pinned prompt pill docked above the input.
+    // design/514 · 516 — unified rounded box with the swipeable prompt pill
+    // docked above the input.
     final borderColor = _focus.hasFocus
         ? theme.colorScheme.primary
         : theme.colorScheme.outline;
@@ -443,57 +743,9 @@ class _AiAskQuestionFieldState extends State<AiAskQuestionField> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(10, 10, 10, 2),
-            child: Container(
-              key: const ValueKey('ai_ask_pinned_pill'),
-              padding: const EdgeInsets.fromLTRB(10, 7, 6, 7),
-              decoration: BoxDecoration(
-                color: theme.colorScheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Icon(
-                      Icons.subdirectory_arrow_right,
-                      size: 16,
-                      color: theme.colorScheme.primary,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      pinned,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurface,
-                        height: 1.35,
-                      ),
-                    ),
-                  ),
-                  if (widget.onClearPinned != null)
-                    Tooltip(
-                      message: '프롬프트 고정 해제',
-                      child: InkWell(
-                        key: const ValueKey('ai_ask_pinned_clear'),
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: widget.onClearPinned,
-                        child: Padding(
-                          padding: const EdgeInsets.all(2),
-                          child: Icon(
-                            Icons.close,
-                            size: 16,
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
+            child: _buildPill(context, pinned: pinned),
           ),
+          if (reusedCaption != null) reusedCaption,
           TextField(
             controller: _ctrl,
             focusNode: _focus,
@@ -503,6 +755,9 @@ class _AiAskQuestionFieldState extends State<AiAskQuestionField> {
             minLines: widget.compact ? 1 : 3,
             maxLines: widget.compact ? 2 : 5,
             style: widget.compact ? null : const TextStyle(fontSize: 16),
+            onChanged: (_) {
+              if (_reusedUntouched) setState(() => _reusedUntouched = false);
+            },
             onSubmitted: (_) => _send(),
             decoration: InputDecoration(
               hintText: '이어서 말하거나 입력 (비우고 Enter면 프롬프트만 전송)',
@@ -576,6 +831,8 @@ Future<String?> showAiAskTypeDialog({
   AiAskPromptStore? promptStore,
   VoiceAskSource? voice,
   bool listenFirst = false,
+  String lastQuestion = '',
+  ValueChanged<String>? onUserQuestion,
 }) {
   return showDialog<String>(
     context: context,
@@ -584,6 +841,8 @@ Future<String?> showAiAskTypeDialog({
       store: promptStore ?? PrefsAiAskPromptStore(),
       voice: voice,
       listenFirst: listenFirst,
+      lastQuestion: lastQuestion,
+      onUserQuestion: onUserQuestion,
     ),
   );
 }
@@ -594,47 +853,47 @@ class _AiAskTypeDialog extends StatefulWidget {
     required this.store,
     this.voice,
     this.listenFirst = false,
+    this.lastQuestion = '',
+    this.onUserQuestion,
   });
 
   final String sentencePlain;
   final AiAskPromptStore store;
   final VoiceAskSource? voice;
   final bool listenFirst;
+  final String lastQuestion;
+  final ValueChanged<String>? onUserQuestion;
 
   @override
   State<_AiAskTypeDialog> createState() => _AiAskTypeDialogState();
 }
 
 class _AiAskTypeDialogState extends State<_AiAskTypeDialog> {
-  List<AiAskPrompt> _prompts = const [];
-  String? _pinnedId;
-  final ValueNotifier<String?> _pinnedBody = ValueNotifier(null);
+  final _cycle = _PromptCycleController();
+  late String _draft = widget.lastQuestion;
 
   @override
   void initState() {
     super.initState();
-    unawaited(_loadPrompts(pullRemote: true));
+    unawaited(_loadPrompts(pullRemote: true, resetToPin: true));
   }
 
   @override
   void dispose() {
-    _pinnedBody.dispose();
+    _cycle.dispose();
     super.dispose();
   }
 
-  void _syncPinned() {
-    _pinnedBody.value = findPinnedAiAskPrompt(_prompts, _pinnedId)?.body;
-  }
-
-  Future<void> _loadPrompts({bool pullRemote = false}) async {
+  Future<void> _loadPrompts({
+    bool pullRemote = false,
+    bool resetToPin = false,
+  }) async {
     final list = await loadAiAskPromptsEnsuringSeed(widget.store);
     final pinnedId = await widget.store.loadPinnedId();
     if (!mounted) return;
     setState(() {
-      _prompts = list;
-      _pinnedId = pinnedId;
+      _cycle.applyLoaded(list, pinnedId, resetToPin: resetToPin);
     });
-    _syncPinned();
     if (pullRemote &&
         widget.store is PrefsAiAskPromptStore &&
         AiAskPromptSync.instance.isBound) {
@@ -650,34 +909,44 @@ class _AiAskTypeDialogState extends State<_AiAskTypeDialog> {
     }
   }
 
-  Future<void> _clearPinned() async {
-    setState(() => _pinnedId = null);
-    _pinnedBody.value = null;
-    await widget.store.setPinnedId(null);
+  void _dismissForThisAsk() {
+    setState(() => _cycle.dismissForThisAsk());
+  }
+
+  void _stepPrompt(int delta) {
+    setState(() => _cycle.step(delta));
   }
 
   Future<void> _managePrompts() async {
     await _showPromptManage(
       context,
       store: widget.store,
-      initial: _prompts,
-      initialPinnedId: _pinnedId,
+      initial: _cycle.ordered,
+      initialPinnedId: _cycle.savedPinnedId,
       onChanged: (next) {
         if (!mounted) return;
-        setState(() => _prompts = next);
-        _syncPinned();
+        setState(() {
+          _cycle.applyLoaded(next, _cycle.savedPinnedId, resetToPin: true);
+        });
       },
       onPinnedChanged: (nextPinned) {
         if (!mounted) return;
-        setState(() => _pinnedId = nextPinned);
-        _syncPinned();
+        setState(() {
+          _cycle.applyLoaded(_cycle.ordered, nextPinned, resetToPin: true);
+        });
       },
     );
-    await _loadPrompts();
+    await _loadPrompts(resetToPin: true);
+  }
+
+  void _submit(String combined, String rawQuestion) {
+    widget.onUserQuestion?.call(rawQuestion);
+    Navigator.pop(context, combined);
   }
 
   @override
   Widget build(BuildContext context) {
+    final others = _cycle.otherPrompts;
     return AlertDialog(
       title: Row(
         children: [
@@ -697,28 +966,40 @@ class _AiAskTypeDialogState extends State<_AiAskTypeDialog> {
             _AiAskSentenceQuote(sentence: widget.sentencePlain),
             const SizedBox(height: 12),
             AiAskQuestionField(
+              initial: widget.lastQuestion,
+              initialIsReused: widget.lastQuestion.trim().isNotEmpty,
               autofocus: true,
               voice: widget.voice,
               listenFirst: widget.listenFirst,
-              pinnedPrompt: _pinnedBody,
-              onClearPinned: () => unawaited(_clearPinned()),
-              onAsk: (q) => Navigator.pop(context, q),
+              pinnedPrompt: _cycle.activeBody,
+              promptPositionLabel: _cycle.positionLabel,
+              onStepPrompt: _cycle.canStep ? _stepPrompt : null,
+              onClearPinned: _dismissForThisAsk,
+              onDraftChanged: (text) => _draft = text,
+              onAsk: (_) {},
+              onAskDetail: (d) => _submit(d.combined, d.rawQuestion),
             ),
-            if (_prompts.any((p) => p.id != _pinnedId)) ...[
+            if (others.isNotEmpty) ...[
               const SizedBox(height: 12),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  for (final p in _prompts)
-                    if (p.id != _pinnedId)
-                      ActionChip(
-                        label: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 480),
-                          child: Text(p.body, overflow: TextOverflow.ellipsis),
-                        ),
-                        onPressed: () => Navigator.pop(context, p.body),
+                  for (final p in others)
+                    ActionChip(
+                      label: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 480),
+                        child: Text(p.body, overflow: TextOverflow.ellipsis),
                       ),
+                      onPressed: () {
+                        final raw = _draft.trim();
+                        final combined = combineAiAskPrompt(
+                          pinnedPrompt: p.body,
+                          question: raw,
+                        );
+                        _submit(combined, raw);
+                      },
+                    ),
                 ],
               ),
             ],
@@ -779,35 +1060,31 @@ class _FigureAiAskDialog extends StatefulWidget {
 }
 
 class _FigureAiAskDialogState extends State<_FigureAiAskDialog> {
-  List<AiAskPrompt> _prompts = const [];
-  String? _pinnedId;
-  final ValueNotifier<String?> _pinnedBody = ValueNotifier(null);
+  final _cycle = _PromptCycleController();
+  String _draft = '';
 
   @override
   void initState() {
     super.initState();
-    unawaited(_loadPrompts(pullRemote: true));
+    unawaited(_loadPrompts(pullRemote: true, resetToPin: true));
   }
 
   @override
   void dispose() {
-    _pinnedBody.dispose();
+    _cycle.dispose();
     super.dispose();
   }
 
-  void _syncPinned() {
-    _pinnedBody.value = findPinnedAiAskPrompt(_prompts, _pinnedId)?.body;
-  }
-
-  Future<void> _loadPrompts({bool pullRemote = false}) async {
+  Future<void> _loadPrompts({
+    bool pullRemote = false,
+    bool resetToPin = false,
+  }) async {
     final list = await loadAiAskPromptsEnsuringSeed(widget.store);
     final pinnedId = await widget.store.loadPinnedId();
     if (!mounted) return;
     setState(() {
-      _prompts = list;
-      _pinnedId = pinnedId;
+      _cycle.applyLoaded(list, pinnedId, resetToPin: resetToPin);
     });
-    _syncPinned();
     if (pullRemote &&
         widget.store is PrefsAiAskPromptStore &&
         AiAskPromptSync.instance.isBound) {
@@ -823,30 +1100,34 @@ class _FigureAiAskDialogState extends State<_FigureAiAskDialog> {
     }
   }
 
-  Future<void> _clearPinned() async {
-    setState(() => _pinnedId = null);
-    _pinnedBody.value = null;
-    await widget.store.setPinnedId(null);
+  void _dismissForThisAsk() {
+    setState(() => _cycle.dismissForThisAsk());
+  }
+
+  void _stepPrompt(int delta) {
+    setState(() => _cycle.step(delta));
   }
 
   Future<void> _managePrompts() async {
     await _showPromptManage(
       context,
       store: widget.store,
-      initial: _prompts,
-      initialPinnedId: _pinnedId,
+      initial: _cycle.ordered,
+      initialPinnedId: _cycle.savedPinnedId,
       onChanged: (next) {
         if (!mounted) return;
-        setState(() => _prompts = next);
-        _syncPinned();
+        setState(() {
+          _cycle.applyLoaded(next, _cycle.savedPinnedId, resetToPin: true);
+        });
       },
       onPinnedChanged: (nextPinned) {
         if (!mounted) return;
-        setState(() => _pinnedId = nextPinned);
-        _syncPinned();
+        setState(() {
+          _cycle.applyLoaded(_cycle.ordered, nextPinned, resetToPin: true);
+        });
       },
     );
-    await _loadPrompts();
+    await _loadPrompts(resetToPin: true);
   }
 
   @override
@@ -855,6 +1136,7 @@ class _FigureAiAskDialogState extends State<_FigureAiAskDialog> {
     final steps = theme.textTheme.bodyMedium?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
+    final others = _cycle.otherPrompts;
     return AlertDialog(
       title: Row(
         children: [
@@ -890,25 +1172,33 @@ class _FigureAiAskDialogState extends State<_FigureAiAskDialog> {
               const SizedBox(height: 12),
               AiAskQuestionField(
                 autofocus: true,
-                pinnedPrompt: _pinnedBody,
-                onClearPinned: () => unawaited(_clearPinned()),
+                pinnedPrompt: _cycle.activeBody,
+                promptPositionLabel: _cycle.positionLabel,
+                onStepPrompt: _cycle.canStep ? _stepPrompt : null,
+                onClearPinned: _dismissForThisAsk,
+                onDraftChanged: (text) => _draft = text,
                 onAsk: (q) => Navigator.pop(context, FigureAiAsk(q)),
               ),
-              if (_prompts.any((p) => p.id != _pinnedId)) ...[
+              if (others.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    for (final p in _prompts)
-                      if (p.id != _pinnedId)
-                        ActionChip(
-                          label: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 480),
-                            child: Text(p.body, overflow: TextOverflow.ellipsis),
-                          ),
-                          onPressed: () => Navigator.pop(context, FigureAiAsk(p.body)),
+                    for (final p in others)
+                      ActionChip(
+                        label: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 480),
+                          child: Text(p.body, overflow: TextOverflow.ellipsis),
                         ),
+                        onPressed: () {
+                          final combined = combineAiAskPrompt(
+                            pinnedPrompt: p.body,
+                            question: _draft.trim(),
+                          );
+                          Navigator.pop(context, FigureAiAsk(combined));
+                        },
+                      ),
                   ],
                 ),
               ],
@@ -991,8 +1281,8 @@ class _PromptManageSheetState extends State<_PromptManageSheet> {
   @override
   void initState() {
     super.initState();
-    _list = List.of(widget.initial);
     _pinnedId = widget.initialPinnedId;
+    _list = orderAiAskPromptsForPin(widget.initial, _pinnedId);
   }
 
   @override
@@ -1010,9 +1300,25 @@ class _PromptManageSheetState extends State<_PromptManageSheet> {
 
   Future<void> _togglePin(AiAskPrompt p) async {
     final next = _pinnedId == p.id ? null : p.id;
-    setState(() => _pinnedId = next);
+    setState(() {
+      _pinnedId = next;
+      _list = orderAiAskPromptsForPin(_list, next);
+    });
+    await _persist();
     await widget.store.setPinnedId(next);
     widget.onPinnedChanged?.call(next);
+  }
+
+  Future<void> _reorderOthers(int oldIndex, int newIndex) async {
+    setState(() {
+      _list = reorderNonPinnedPrompts(
+        _list,
+        pinnedId: _pinnedId,
+        oldIndex: oldIndex,
+        newIndex: newIndex,
+      );
+    });
+    await _persist();
   }
 
   Future<void> _add() async {
@@ -1075,9 +1381,42 @@ class _PromptManageSheetState extends State<_PromptManageSheet> {
     await _persist();
   }
 
+  Widget _buildTrailing(BuildContext context, AiAskPrompt p, bool isPinned) {
+    final theme = Theme.of(context);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton(
+          key: ValueKey('prompt_pin_${p.id}'),
+          tooltip: isPinned ? '프롬프트 고정 해제' : '대표 프롬프트로 고정',
+          icon: Icon(
+            isPinned ? Icons.push_pin : Icons.push_pin_outlined,
+            color: isPinned ? theme.colorScheme.primary : null,
+          ),
+          onPressed: () => _togglePin(p),
+        ),
+        IconButton(
+          tooltip: '수정',
+          icon: const Icon(Icons.edit_outlined),
+          onPressed: () => _edit(p),
+        ),
+        IconButton(
+          tooltip: '삭제',
+          icon: const Icon(Icons.delete_outline),
+          onPressed: () => _delete(p),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final pinned = findPinnedAiAskPrompt(_list, _pinnedId);
+    final others = [
+      for (final p in _list)
+        if (pinned == null || p.id != pinned.id) p,
+    ];
     return Padding(
       padding: EdgeInsets.fromLTRB(
         16,
@@ -1118,46 +1457,80 @@ class _PromptManageSheetState extends State<_PromptManageSheet> {
               child: FilledButton(onPressed: _add, child: const Text('추가')),
             ),
             const Divider(),
-            for (final p in _list)
-              ListTile(
-                contentPadding: const EdgeInsets.only(left: 4),
-                title: Text(p.body, maxLines: 3, overflow: TextOverflow.ellipsis),
-                subtitle: p.id == _pinnedId
-                    ? Text(
-                        '핀 고정됨 · 질문 위에 자동으로 붙어요',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.primary,
-                        ),
-                      )
-                    : null,
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      key: ValueKey('prompt_pin_${p.id}'),
-                      tooltip: p.id == _pinnedId ? '프롬프트 고정 해제' : '프롬프트로 고정',
-                      icon: Icon(
-                        p.id == _pinnedId
-                            ? Icons.push_pin
-                            : Icons.push_pin_outlined,
-                        color: p.id == _pinnedId
-                            ? theme.colorScheme.primary
-                            : null,
-                      ),
-                      onPressed: () => _togglePin(p),
-                    ),
-                    IconButton(
-                      tooltip: '수정',
-                      icon: const Icon(Icons.edit_outlined),
-                      onPressed: () => _edit(p),
-                    ),
-                    IconButton(
-                      tooltip: '삭제',
-                      icon: const Icon(Icons.delete_outline),
-                      onPressed: () => _delete(p),
-                    ),
-                  ],
+            if (pinned != null)
+              Container(
+                key: const ValueKey('prompt_manage_pinned_slot'),
+                margin: const EdgeInsets.only(bottom: 4),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.55),
+                  borderRadius: BorderRadius.circular(10),
                 ),
+                child: ListTile(
+                  contentPadding: const EdgeInsets.only(left: 10, right: 4),
+                  leading: Icon(
+                    Icons.push_pin,
+                    size: 18,
+                    color: theme.colorScheme.primary,
+                  ),
+                  title: Text(
+                    pinned.body,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(
+                    '대표 프롬프트 · 상단 고정 (질문창 시작점)',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.primary,
+                    ),
+                  ),
+                  trailing: _buildTrailing(context, pinned, true),
+                ),
+              ),
+            if (others.length >= 2)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 4, 4, 2),
+                child: Text(
+                  '≡ 를 드래그해서 스와이프 순서를 바꿀 수 있어요',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            if (others.isNotEmpty)
+              ReorderableListView.builder(
+                key: const ValueKey('prompt_manage_reorder_list'),
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                buildDefaultDragHandles: false,
+                itemCount: others.length,
+                onReorder: _reorderOthers,
+                itemBuilder: (ctx, index) {
+                  final p = others[index];
+                  return ListTile(
+                    key: ValueKey('prompt_item_${p.id}'),
+                    contentPadding: const EdgeInsets.only(left: 4),
+                    leading: others.length >= 2
+                        ? ReorderableDragStartListener(
+                            key: ValueKey('prompt_drag_${p.id}'),
+                            index: index,
+                            child: Padding(
+                              padding: const EdgeInsets.all(6),
+                              child: Icon(
+                                Icons.drag_handle,
+                                size: 20,
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          )
+                        : null,
+                    title: Text(
+                      p.body,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: _buildTrailing(context, p, false),
+                  );
+                },
               ),
           ],
         ),

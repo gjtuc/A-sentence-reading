@@ -253,13 +253,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(asked.last, '위 문장으로 발표 연습할게. 피드백해줘.');
 
-    // Reopen -> clear pin via × button on the pill.
+    // Reopen -> × dismisses the pill for THIS ask only (design/516):
+    // the saved default pin stays intact for the next question.
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('ai_ask_pinned_clear')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('ai_ask_pinned_pill')), findsNothing);
-    expect(await store.loadPinnedId(), isNull);
+    expect(await store.loadPinnedId(), 'p2');
   });
 
   testWidgets('design/515 toolbar sheet shows AI ask without highlight controls',
@@ -352,5 +353,179 @@ void main() {
     expect(find.byKey(const ValueKey('ai_ask_pinned_pill')), findsOneWidget);
     expect(find.text('발표 연습 피드백해줘.'), findsOneWidget);
     expect(find.text('단어 설명해줘.'), findsOneWidget);
+  });
+
+  test('design/516 prompt ordering, cycle wrap, reorder, and same-sentence recall helpers', () {
+    const p1 = AiAskPrompt(id: 'p1', body: '첫번째', createdAt: '2026-12-01');
+    const p2 = AiAskPrompt(id: 'p2', body: '두번째', createdAt: '2026-12-01');
+    const p3 = AiAskPrompt(id: 'p3', body: '세번째', createdAt: '2026-12-01');
+
+    // Pinned prompt is always index 0.
+    expect(
+      orderAiAskPromptsForPin(const [p1, p2, p3], 'p2').map((e) => e.id).toList(),
+      ['p2', 'p1', 'p3'],
+    );
+
+    // Wrap-around stepping.
+    expect(stepPromptCycleIndex(current: 0, count: 3, delta: 1), 1);
+    expect(stepPromptCycleIndex(current: 2, count: 3, delta: 1), 0);
+    expect(stepPromptCycleIndex(current: 0, count: 3, delta: -1), 2);
+
+    // Reordering non-pinned prompts keeps pinned locked at index 0.
+    final reordered = reorderNonPinnedPrompts(
+      const [p1, p2, p3],
+      pinnedId: 'p2',
+      oldIndex: 0, // p1
+      newIndex: 2, // after p3
+    );
+    expect(reordered.map((e) => e.id).toList(), ['p2', 'p3', 'p1']);
+
+    // Same-sentence in-memory recall resets when leaving the sentence.
+    final mem = LastSentenceAiAskMemory.instance;
+    mem.clear();
+    mem.remember(
+      paperId: 'paperA',
+      sentenceIndex: 4,
+      sentencePlain: 'Ants are small.',
+      userQuestion: '내 발표 설명',
+    );
+    expect(
+      mem.questionFor(
+        paperId: 'paperA',
+        sentenceIndex: 4,
+        sentencePlain: 'Ants are small.',
+      ),
+      '내 발표 설명',
+    );
+    // Moving to sentence 5 clears it even if we navigate back to 4.
+    mem.syncScope(paperId: 'paperA', sentenceIndex: 5);
+    expect(
+      mem.questionFor(
+        paperId: 'paperA',
+        sentenceIndex: 4,
+        sentencePlain: 'Ants are small.',
+      ),
+      '',
+    );
+  });
+
+  testWidgets('design/516 swipeable prompt pill cycles without changing pin, and reuses last explanation',
+      (tester) async {
+    final store = MemoryAiAskPromptStore(
+      seeded: true,
+      pinnedId: 'p2',
+      initial: const [
+        AiAskPrompt(id: 'p1', body: '단어 설명', createdAt: '2026-12-01'),
+        AiAskPrompt(id: 'p2', body: '발표 멘트 피드백', createdAt: '2026-12-01'),
+        AiAskPrompt(id: 'p3', body: '날카로운 Q&A 질문', createdAt: '2026-12-01'),
+      ],
+    );
+    final asked = <String?>[];
+    String lastUserQuestion = '';
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (context) => TextButton(
+          onPressed: () async {
+            String? raw;
+            final res = await showAiAskTypeDialog(
+              context: context,
+              sentencePlain: 'Ants are small.',
+              promptStore: store,
+              lastQuestion: lastUserQuestion,
+              onUserQuestion: (q) => raw = q,
+            );
+            if (res != null && raw != null) {
+              lastUserQuestion = raw!;
+            }
+            asked.add(res);
+          },
+          child: const Text('open'),
+        ),
+      ),
+    ));
+
+    // 1st open: starts on pinned prompt p2 (1/3).
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.text('1/3'), findsOneWidget);
+    expect(find.text('발표 멘트 피드백'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), '개미는 작다는 뜻입니다.');
+    await tester.tap(find.byIcon(Icons.send));
+    await tester.pumpAndSettle();
+    expect(asked.last, '발표 멘트 피드백\n\n개미는 작다는 뜻입니다.');
+    expect(lastUserQuestion, '개미는 작다는 뜻입니다.');
+
+    // 2nd open on same sentence: starts back on p2 (1/3) with last question pre-filled!
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.text('1/3'), findsOneWidget);
+    expect(find.byKey(const ValueKey('ai_ask_reused_hint')), findsOneWidget);
+
+    // Swipe left twice on the pill: p2 -> p1 (2/3) -> p3 (3/3).
+    await tester.fling(
+      find.byKey(const ValueKey('ai_ask_pinned_pill')),
+      const Offset(-200, 0),
+      800,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('2/3'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('ai_ask_prompt_next')));
+    await tester.pumpAndSettle();
+    expect(find.text('3/3'), findsOneWidget);
+
+    // Saved pin must still be p2!
+    expect(await store.loadPinnedId(), 'p2');
+
+    // Hit Send immediately -> sends p3 + reused explanation!
+    await tester.tap(find.byIcon(Icons.send));
+    await tester.pumpAndSettle();
+    expect(asked.last, '날카로운 Q&A 질문\n\n개미는 작다는 뜻입니다.');
+
+    // 3rd open: still starts at pinned p2; clear input button empties pre-filled text.
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.text('1/3'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('ai_ask_input_clear')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('ai_ask_reused_hint')), findsNothing);
+    await tester.tap(find.byIcon(Icons.send));
+    await tester.pumpAndSettle();
+    expect(asked.last, '발표 멘트 피드백');
+  });
+
+  testWidgets('design/516 prompt manage locks pinned prompt at top and exposes drag handles for others',
+      (tester) async {
+    final store = MemoryAiAskPromptStore(
+      seeded: true,
+      pinnedId: 'p2',
+      initial: const [
+        AiAskPrompt(id: 'p1', body: '단어 설명', createdAt: '2026-12-01'),
+        AiAskPrompt(id: 'p2', body: '발표 멘트 피드백', createdAt: '2026-12-01'),
+        AiAskPrompt(id: 'p3', body: '날카로운 Q&A 질문', createdAt: '2026-12-01'),
+      ],
+    );
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (context) => TextButton(
+          onPressed: () => showAiAskTypeDialog(
+            context: context,
+            sentencePlain: 'Ants are small.',
+            promptStore: store,
+          ),
+          child: const Text('open'),
+        ),
+      ),
+    ));
+
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('관리'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('prompt_manage_pinned_slot')), findsOneWidget);
+    expect(find.byKey(const ValueKey('prompt_drag_p2')), findsNothing);
+    expect(find.byKey(const ValueKey('prompt_drag_p1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('prompt_drag_p3')), findsOneWidget);
   });
 }
