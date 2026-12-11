@@ -8,7 +8,7 @@
 - **운영 경로는 하나:** Android 앱(APK) → Cloud Run.
   https://asr-sentence-reading-984608876300.asia-northeast3.run.app (`/api/status`)
   PC에서 로컬 서버(uvicorn)를 켜서 쓰는 경로는 없앴다 (design/138). 다시 만들지 않는다.
-- **로컬 작업 폴더:** `D:\.cursor\repos\A-sentence-reading`. 폴더 이름의 `.cursor`는 작업 폴더 이름일 뿐이고, 스크립트가 이 경로를 쓴다.
+- **로컬 작업 폴더:** `D:\A-sentence-reading` (2026-12까지는 `D:\.cursor\repos\A-sentence-reading`).
 - **주석:** 이유가 필요한 곳에 `# WHY:` (`docs/COMMENTING.md`).
 - 스택: Python 3.11+ · FastAPI · Vanilla HTML/CSS/JS · Flutter(Android, `mobile/`) · PyMuPDF · Gemini · GCS
 
@@ -55,6 +55,6 @@ live보다 낮거나 같은 버전, main보다 뒤처짐, 커밋 안 한 변경�
 
 ## 다른 저장소와의 연결
 
-API 키를 `D:\.cursor\repos\GC-auto\data_pc\gc_automation.env`에서 읽는다
+API 키를 `D:\GC-auto\data_pc\gc_automation.env`에서 읽는다 (옛 `D:\.cursor\repos\GC-auto\...`도 뒤 순서로 찾는다)
 (`src/sentence_reading/llm/env.py`, `scripts/ship_release.sh`, `scripts/sync_github_cd_secrets.sh`, `scripts/upload_gcs_runtime_secrets.py`).
 그 파일을 옮기지 않는다.

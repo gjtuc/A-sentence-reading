@@ -8,6 +8,7 @@ cd "$ROOT"
 ENV_FILE="${ASR_SHIP_ENV_FILE:-}"
 if [[ -z "$ENV_FILE" ]]; then
   for _cand in \
+    /d/GC-auto/data_pc/gc_automation.env \
     /d/.cursor/repos/GC-auto/data_pc/gc_automation.env \
     /c/Users/user/Desktop/.cursor/gc-home/gc_automation.env; do
     if [[ -f "$_cand" ]]; then
