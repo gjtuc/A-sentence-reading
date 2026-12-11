@@ -15,5 +15,5 @@ The user wants to save tokens. Do not wait on long jobs in the agent shell.
 - design/406: while a step runs, the light keeps watching. Test and build steps are suspended on red (only while a stock job runs) and resumed on green. A window whose Python died restarts the job after 15 s until the deploy step began. Keep new long steps in `_mem.PAUSABLE` only if they have no network or wall-clock timeout.
 - The stock simulation can hold 8 GB. Before any heavy agent-shell command (APK, web build), check free memory first.
 - Short targeted test runs (one or two files) may still run in the agent shell.
-- Do not touch `D:\.cursor\scratch\lifecycle_ga\click\` (stock project).
+- Do not touch `D:\stock\lifecycle_ga\click\` (stock project).
 - When a failure in `click\known_failures.txt` is fixed, remove its line.

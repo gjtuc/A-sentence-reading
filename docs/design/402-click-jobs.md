@@ -6,7 +6,7 @@ Deploys, APK builds and full test runs take 5 to 20 minutes. When the agent wait
 and checks on them, every check costs tokens. Instead the user double-clicks a
 file, the PC runs the whole job, and the agent reads one short result file.
 
-The stock project already does this in `D:\.cursor\scratch\lifecycle_ga\click\`.
+The stock project already does this in `D:\stock\lifecycle_ga\click\`.
 ASR uses its own folder and runner so neither project can break the other.
 
 ## Layout

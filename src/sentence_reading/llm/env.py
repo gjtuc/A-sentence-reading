@@ -1,6 +1,6 @@
 """
 무엇을: Gemini / ASR 환경변수 로드.
-왜: 키는 repo에 두지 않고 Desktop/.cursor/gc_automation.env 를 읽는다.
+왜: 키는 repo에 두지 않고 D:/GC-auto/data_pc/gc_automation.env 를 읽는다.
 """
 
 from __future__ import annotations
@@ -10,8 +10,6 @@ from pathlib import Path
 
 _DEFAULT_ENV_CANDIDATES = (
     Path(r"D:\GC-auto\data_pc\gc_automation.env"),
-    Path(r"D:\.cursor\repos\GC-auto\data_pc\gc_automation.env"),
-    Path(r"D:\.cursor\gc-home\gc_automation.env"),
     Path(r"C:\Users\user\Desktop\.cursor\gc_automation.env"),
     Path.home() / "Desktop" / ".cursor" / "gc_automation.env",
 )
