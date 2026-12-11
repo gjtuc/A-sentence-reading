@@ -13,6 +13,8 @@ logs/
 *.png
 agent-transcripts/
 .cursor/
+.claude/
+CLAUDE.md
 nul
 # design/405 - the Flutter web build ships with the server (icons are .png).
 !src/sentence_reading/web_app/**

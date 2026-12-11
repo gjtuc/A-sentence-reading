@@ -9,7 +9,7 @@ DESIGN = ROOT / "docs/design/298-apk-commit-launch.md"
 README = ROOT / "docs/design/README.md"
 CMD = ROOT / "scripts/git_commit.cmd"
 APK = ROOT / "scripts/build_release_apk.ps1"
-GUARD = ROOT / ".cursor/rules/deploy-live-guard.mdc"
+GUARD = ROOT / ".claude/rules/deploy-live-guard.md"
 
 
 def test_design_298_locked() -> None:

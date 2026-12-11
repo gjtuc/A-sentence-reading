@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DESIGN = ROOT / "docs/design/300-apk-hang-release.md"
 README = ROOT / "docs/design/README.md"
 APK = ROOT / "scripts/build_release_apk.ps1"
-GUARD = ROOT / ".cursor/rules/deploy-live-guard.mdc"
+GUARD = ROOT / ".claude/rules/deploy-live-guard.md"
 
 
 def test_design_300_locked() -> None:

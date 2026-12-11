@@ -12,7 +12,7 @@ APK = ROOT / "scripts/build_release_apk.ps1"
 PYTEST_CMD = ROOT / "scripts/pytest.cmd"
 PYTEST_PS1 = ROOT / "scripts/pytest.ps1"
 CONFTEST = ROOT / "tests/conftest.py"
-RULE = ROOT / ".cursor/rules/smooth-ship-launch.mdc"
+RULE = ROOT / ".claude/rules/smooth-ship-launch.md"
 
 
 def test_design_303_locked() -> None:

@@ -9,7 +9,7 @@ DESIGN = ROOT / "docs/design/296-windows-commit-shell.md"
 README = ROOT / "docs/design/README.md"
 COMMIT = ROOT / "scripts/git_commit.ps1"
 SHIP_PS = ROOT / "scripts/ship_cloud_pair.ps1"
-GUARD = ROOT / ".cursor/rules/deploy-live-guard.mdc"
+GUARD = ROOT / ".claude/rules/deploy-live-guard.md"
 
 
 def test_design_296_locked() -> None:

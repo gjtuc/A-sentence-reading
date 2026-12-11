@@ -10,7 +10,7 @@ from pathlib import Path
 
 ADB = r"C:\Users\user\AppData\Local\Android\Sdk\platform-tools\adb.exe"
 SERIAL = "R3CN20QX4BH"
-DUMP = Path(r"D:\.cursor\repos\A-sentence-reading\data\ui_cmp.xml")
+DUMP = Path(r"D:\A-sentence-reading\data\ui_cmp.xml")
 
 
 def adb(*args: str) -> None:
@@ -76,7 +76,7 @@ def main() -> None:
             break
         adb("shell", "input", "swipe", "540", "1700", "540", "900", "350")
         time.sleep(0.8)
-    out = Path(r"D:\.cursor\repos\A-sentence-reading\data\_phone_cards.txt")
+    out = Path(r"D:\A-sentence-reading\data\_phone_cards.txt")
     lines = [label.encode("unicode_escape").decode()]
     for c in seen.values():
         lines.append(

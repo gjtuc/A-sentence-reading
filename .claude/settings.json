@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/cursor_hook_bridge.py\" --kind shell --script scripts/hook_block_stale_asr_deploy.py --match \"deploy_cloud_run\\.(sh|ps1)|gcloud(\\.cmd)?\\s+run\\s+(deploy|services\\s+replace)\" --venv-python venv/Scripts/python.exe",
+            "timeout": 120
+          }
+        ]
+      }
+    ]
+  }
+}
