@@ -40,6 +40,19 @@ live보다 낮거나 같은 버전, main보다 뒤처짐, 커밋 안 한 변경�
 - 사용자 더블클릭용: `click\00_selftest.bat`, `01_tests.bat`, `02_ship_and_install.bat`, `03_web_build.bat`, `04_install.bat` (design/402·404)
 - 배포 후 확인: `python scripts/verify_live_status.py --require-azure-layout --min-pipeline rich-v20 --expect <버전>`
 
+## 차헌 님이 정한 방향 (설계 문서에 반영됨)
+
+- **안 쓸 때는 돈이 나가지 않게:** 아무도 안 쓸 때 서버를 깨우지 않는다(design/396), 화면이 선택돼 있지 않으면 위치 묻기를 멈춘다.
+  마우스 움직임은 활동으로 치지 않는다(design/511). 클라우드 비용 정리는 design/507.
+- **AI 묻기 = 문장별 발표·토론 연습:** 원문 + 핀 프롬프트 + 내가 말한 설명을 묶어 보낸다. 핀 프롬프트가 늘 시작점,
+  여러 프롬프트는 스와이프, 순서는 관리 화면에서(핀은 맨 위). PC와 폰이 프롬프트를 공유한다 (design/514·515·516).
+- 설계 결정은 `docs/design/`에 번호 붙은 문서로 쌓여 있다 (색인 `docs/design/README.md`). 기능을 바꾸기 전에 관련 번호 문서를 먼저 읽는다.
+
+## PC 환경 메모
+
+- 예전 자료: `D:\.cursor\archive`. `E:`는 예전 컴퓨터의 C 드라이브다. 잃어버린 파일은 GCS, D:, E: 중에 있을 수 있다.
+- 폰 화면은 scrcpy로 본다.
+
 ## 다른 저장소와의 연결
 
 API 키를 `D:\.cursor\repos\GC-auto\data_pc\gc_automation.env`에서 읽는다
