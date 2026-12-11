@@ -1,13 +1,12 @@
 ---
 description: ASR Cloud Run — stale 워크트리·다운그레이드 배포 금지 (design/155). 다른 채팅이 live를 덮지 않게.
-alwaysApply: true
 ---
 
 # Deploy live guard (design/155) — 강제
 
 ## 문제
 
-여러 Cursor 채팅·옛 워크트리에서 **이미 live에 올라간 수정보다 낮은 버전**을 커밋·배포하면 Cloud Run live가 **회귀**한다.
+여러 채팅(예전 Cursor 포함)·옛 워크트리에서 **이미 live에 올라간 수정보다 낮은 버전**을 커밋·배포하면 Cloud Run live가 **회귀**한다.
 
 ## 새 채팅 / 의심 워크트리 — FIRST
 
@@ -50,8 +49,9 @@ python scripts/session_freshness_guard.py
 
 ## 기계적 차단
 
-- 전역 Cursor hook: `block-stale-cloud-deploys.py` → `scripts/hook_block_stale_asr_deploy.py`
-- failClosed: 훅 JSON 실패 시 배포 명령 자체 deny
+- Claude Code hook: `.claude/settings.json` (PreToolUse Bash) → `.claude/hooks/cursor_hook_bridge.py` → `scripts/hook_block_stale_asr_deploy.py`
+- fail closed: 훅이 답을 못 주면 배포 명령 자체 deny
+- (Cursor 시절: 전역 `%USERPROFILE%\.cursor\hooks\block-stale-cloud-deploys.py`)
 
 ## 배포 후
 

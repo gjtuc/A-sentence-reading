@@ -98,3 +98,6 @@ data/sound_ref/
 
 # design/402 - click job logs (local PC runs)
 click/out/
+
+# Claude Code local settings (per PC)
+.claude/settings.local.json

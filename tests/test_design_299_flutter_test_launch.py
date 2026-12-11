@@ -9,7 +9,7 @@ DESIGN = ROOT / "docs/design/299-flutter-test-launch.md"
 README = ROOT / "docs/design/README.md"
 CMD = ROOT / "scripts/flutter_test.cmd"
 PS1 = ROOT / "scripts/flutter_test.ps1"
-GUARD = ROOT / ".cursor/rules/deploy-live-guard.mdc"
+GUARD = ROOT / ".claude/rules/deploy-live-guard.md"
 
 
 def test_design_299_locked() -> None:

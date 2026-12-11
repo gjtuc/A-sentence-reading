@@ -8,8 +8,8 @@ Multiple Cursor chats or old local clones can deploy **older** `app.py` versions
 
 1. **`scripts/session_freshness_guard.py`** — run at **new chat / start of product work** (`allow-same-version`; exit 1 = must pull).
 2. **`scripts/pre_deploy_guard.py`** — run before every deploy (local + GitHub CD).
-3. **`scripts/hook_block_stale_asr_deploy.py`** — Cursor `beforeShellExecution` deny when deploy would overwrite live.
-4. **User hook** `%USERPROFILE%\.cursor\hooks\block-stale-cloud-deploys.py` — routes ASR vs stock; **failClosed**.
+3. **`scripts/hook_block_stale_asr_deploy.py`** — deny when deploy would overwrite live (Claude Code `PreToolUse` Bash hook; Cursor `beforeShellExecution` before 2026-12).
+4. **Repo hook** `.claude/settings.json` → `.claude/hooks/cursor_hook_bridge.py` → item 3; **fail closed** (Cursor era: user hook `%USERPROFILE%\.cursor\hooks\block-stale-cloud-deploys.py`).
 5. **`ASR_DEPLOY_GIT_SHA`** — stamped at deploy; `/api/status` → `deploy_git_sha`.
 6. **`scripts/deploy_cloud_run.sh`** — calls guard unless `ASR_CD_DRY_RUN=1` or `ASR_SKIP_DEPLOY_GUARD=1`.
 
@@ -41,8 +41,8 @@ Multiple Cursor chats or old local clones can deploy **older** `app.py` versions
 
 ## Agent rules
 
-- Repo: `.cursor/rules/deploy-live-guard.mdc` (`alwaysApply: true`)
-- Global: `%USERPROFILE%\.cursor\rules\asr-deploy-live-guard.mdc` (`alwaysApply: true`)
+- Repo: `.claude/rules/deploy-live-guard.md` (loaded every session) · entry `CLAUDE.md`
+- (Cursor era: `.cursor/rules/deploy-live-guard.mdc`, global `%USERPROFILE%\.cursor\rules\asr-deploy-live-guard.mdc`)
 
 ## Verify after deploy
 

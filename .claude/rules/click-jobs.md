@@ -1,6 +1,5 @@
 ---
 description: Long ASR jobs run from click files on the local PC (design/402, design/404)
-alwaysApply: true
 ---
 
 # Click jobs (design/402, design/404)

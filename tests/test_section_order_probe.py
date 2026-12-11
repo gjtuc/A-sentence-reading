@@ -14,7 +14,7 @@ from sentence_reading.pdf.section_order_probe import (
 ROOT = Path(__file__).resolve().parents[1]
 DESIGN = ROOT / "docs/design/301-section-order-probe.md"
 README = ROOT / "docs/design/README.md"
-RULE = ROOT / ".cursor/rules/section-order-probe.mdc"
+RULE = ROOT / ".claude/rules/section-order-probe.md"
 SCRIPT = ROOT / "scripts/section_order_probe.py"
 
 # Elsevier page-0 shape: left is article info + Introduction, right is the abstract.

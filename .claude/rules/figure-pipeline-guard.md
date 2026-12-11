@@ -1,12 +1,11 @@
 ---
 description: ASR figure/table pipeline — design/151 slot carousel must not regress to PyMuPDF union path
-globs:
+paths:
   - src/sentence_reading/pdf/**
   - src/sentence_reading/api/app.py
   - scripts/deploy_cloud_run.sh
   - .github/workflows/deploy-cloud-run.yml
   - scripts/verify_live_status.py
-alwaysApply: false
 ---
 
 # Figure pipeline guard (design/150 + 151 + 154)

@@ -1,6 +1,5 @@
 ---
 description: Azure reading-order work starts with scripts/azure_box_gate.py (design/302).
-alwaysApply: true
 ---
 
 # Azure box gate (design/302)

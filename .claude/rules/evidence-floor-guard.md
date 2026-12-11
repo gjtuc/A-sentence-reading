@@ -1,6 +1,5 @@
 ---
 description: ASR evidence floor — 169c/d/e sensors must not be removed (design/169g)
-alwaysApply: true
 ---
 
 # Evidence floor guard (design/169g)

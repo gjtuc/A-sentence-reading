@@ -1,6 +1,5 @@
 ---
 description: Windows ship, APK, and pytest launchers (design/303).
-alwaysApply: true
 ---
 
 # Smooth ship launch (design/303)

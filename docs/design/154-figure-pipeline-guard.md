@@ -32,7 +32,7 @@ extract_figures_v2 → layout_map + slot_plan + caption_pairing + composite vsta
 
 ## Agent / other chats
 
-`.cursor/rules/figure-pipeline-guard.mdc` 참고. 되돌리기·배포 전 checklist.
+`.claude/rules/figure-pipeline-guard.md` 참고. 되돌리기·배포 전 checklist.
 
 ## Kill switches
 

@@ -1,6 +1,5 @@
 ---
 description: Windows agent shells must launch Flutter tests via flutter_test.cmd (design/299).
-alwaysApply: true
 ---
 
 # Windows flutter test launch (design/299)

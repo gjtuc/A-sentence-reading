@@ -115,11 +115,12 @@ def test_session_and_hook_scripts_exist() -> None:
     )
     assert "session_freshness_guard" in design
     assert "hook_block_stale_asr_deploy" in design
-    rule = (ROOT / ".cursor" / "rules" / "deploy-live-guard.mdc").read_text(
+    rule = (ROOT / ".claude" / "rules" / "deploy-live-guard.md").read_text(
         encoding="utf-8"
     )
     assert "session_freshness_guard" in rule
-    assert "alwaysApply: true" in rule
+    # No `paths:` frontmatter -> Claude Code loads the rule every session.
+    assert "paths:" not in rule
 
 
 def test_design_173_implementation_hazards_locked() -> None:
@@ -135,7 +136,7 @@ def test_design_173_implementation_hazards_locked() -> None:
     assert "Deny 후에도 TTL 동안 유료 통과" in text
     assert "ASR_ACCESS_GATE_TTL_S=0" in text
     assert (ROOT / "scripts" / "capacity_baseline_snapshot.py").is_file()
-    rule = (ROOT / ".cursor" / "rules" / "deploy-live-guard.mdc").read_text(
+    rule = (ROOT / ".claude" / "rules" / "deploy-live-guard.md").read_text(
         encoding="utf-8"
     )
     assert "173-capacity-isolation-roadmap" in rule

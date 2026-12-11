@@ -1,6 +1,5 @@
 ---
 description: Picker section mismatch uses scripts/section_order_probe.py (design/301).
-alwaysApply: true
 ---
 
 # Section order probe (design/301)
