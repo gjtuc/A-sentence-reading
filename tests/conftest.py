@@ -81,6 +81,8 @@ def _isolate_asr_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ASR_LOGIN_REQUIRED", "0")
     monkeypatch.delenv("ASR_GOOGLE_CLIENT_ID", raising=False)
     monkeypatch.delenv("ASR_KAKAO_REST_API_KEY", raising=False)
+    # Same leak as SMTP below: the secret alone reads as a "partial" Kakao config.
+    monkeypatch.delenv("ASR_KAKAO_CLIENT_SECRET", raising=False)
     monkeypatch.delenv("ASR_GCS_BUCKET", raising=False)
     monkeypatch.setenv("ASR_AZURE_LAYOUT", "0")
     # design/169o — suite keeps legacy inline harmonize; residual tests flip to 1.
@@ -89,3 +91,15 @@ def _isolate_asr_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ASR_GLYPH_VISION", "0")
     monkeypatch.delenv("AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT", raising=False)
     monkeypatch.delenv("AZURE_DOCUMENT_INTELLIGENCE_KEY", raising=False)
+    # WHY: a module imported at collection can fill os.environ from the private GCS
+    # runtime secrets before this fixture runs. That object holds SMTP USER/PASS
+    # without HOST/FROM, so the deploy dry-run saw "partial" and exited 2.
+    for name in (
+        "ASR_SMTP_HOST",
+        "ASR_SMTP_FROM",
+        "ASR_SMTP_USER",
+        "ASR_SMTP_PASS",
+        "ASR_SMTP_PORT",
+        "ASR_SMTP_SSL",
+    ):
+        monkeypatch.delenv(name, raising=False)

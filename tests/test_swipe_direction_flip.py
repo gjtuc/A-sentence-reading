@@ -32,6 +32,6 @@ def test_wiring_left_is_next() -> None:
     # Sentence pager: negative dx → next (not previous).
     assert "final goNext = _dx < -_minDistance" in dart
     assert "final goPrev = _dx > _minDistance" in dart
-    # Figure path same convention.
-    assert "final goNext = dx < -_minDistance" in dart
-    assert "final goPrev = dx > _minDistance" in dart
+    # Figure path same convention (design/363: measured from the finger's own travel).
+    assert "final goNext = fingerDx < -_minDistance" in dart
+    assert "final goPrev = fingerDx > _minDistance" in dart
