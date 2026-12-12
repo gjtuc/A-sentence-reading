@@ -34,7 +34,8 @@ def test_design_version_and_no_parent_horizontal_drag():
     assert "InteractiveViewer(" in body
     # design/116 — pan stays on so pinch does not lose to a parent drag.
     # Ink mode later disables pan on the same viewer; that is not a static false.
-    assert "panEnabled: !inkMode" in body
+    # design/363 — only an armed pen/eraser takes the finger (inkDraws), not ink mode alone.
+    assert "panEnabled: !inkDraws" in body
     assert "panEnabled: false" not in body
     pub = PUB.read_text(encoding="utf-8")
     assert app_version() in pub

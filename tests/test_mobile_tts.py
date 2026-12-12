@@ -151,8 +151,17 @@ def test_design_367_rate_is_synthesized_not_stretched() -> None:
 
 def test_design_367_no_local_playback_stretch_remains() -> None:
     """A leftover player knob is how the rate leaked onto my own recording."""
+    # design/384 — the miss-review sound drill replays the model word at 0.5× on
+    # the phone's player. That one player may set a rate only if it puts it back
+    # to 1 right after the take, so nothing else is played stretched.
+    drill = MOBILE / "lib" / "screens" / "shadowing_practice_screen.dart"
     for path in MOBILE.joinpath("lib").rglob("*.dart"):
         text = path.read_text(encoding="utf-8")
+        if path == drill:
+            calls = re.findall(r"setPlaybackRate\(([^)]*)\)", text)
+            assert calls == ["playbackRate", "1"], f"local stretch in {path}: {calls}"
+            assert "design/384" in text
+            continue
         assert "setPlaybackRate" not in text, f"local stretch back in {path}"
     doc = ROOT / "docs" / "design" / "367-ask-google-for-the-speed.md"
     assert doc.is_file()
