@@ -167,6 +167,7 @@ from sentence_reading.llm.practice_skill_evidence import (
 from sentence_reading.llm.typography import PIPELINE_VERSION, normalize_scientific_glyphs
 from sentence_reading.cite_refs import repair_dollar_cite_artifacts
 from sentence_reading.llm.vision_ocr import recover_pdf_text
+from sentence_reading.analysis_fingerprint import analysis_fingerprint
 from sentence_reading.pdf.equations import attach_equations
 from sentence_reading.models import Figure, PaperSession, Sentence, build_mock_session
 from sentence_reading.pdf import extract as pdf_extract
@@ -7564,7 +7565,10 @@ def _try_cache_hit(
         return None
     # design/400 — `rich-v24` stood from 0.3.51 to 0.3.439, so a pipeline name alone
     # let an August analysis missing its Experimental section be served as current.
-    if str(hit.get("analyzed_build") or "") != app.version:
+    # design/517 — compare the analysis code itself, not the app version: a release
+    # that only touches prompts or the phone must not re-pay the Azure layout read.
+    current_fp = analysis_fingerprint()
+    if not current_fp or str(hit.get("analysis_fingerprint") or "") != current_fp:
         return None
     loaded = load_cached_session(str(hit["id"]))
     if loaded is None:
@@ -9464,6 +9468,7 @@ async def _run_ingest_job_body(
             ingest_status=early_status,
             force_cache_id=forced_cid or None,
             analyzed_build=app.version,
+            analysis_fingerprint=analysis_fingerprint(),
             doc_kind=doc_kind,
             source_name=filename,
         )
@@ -9869,6 +9874,7 @@ async def _run_ingest_job_body(
                 ingest_status="ok",
                 force_cache_id=forced_cid or None,
                 analyzed_build=app.version,
+                analysis_fingerprint=analysis_fingerprint(),
                 doc_kind=doc_kind,
                 source_name=filename,
             )

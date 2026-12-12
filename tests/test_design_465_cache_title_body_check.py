@@ -49,6 +49,7 @@ def _try(monkeypatch, *, entry_hash: str, upload_hash: str, text: str):
         "id": "c865b31c7d63",
         "pipeline_version": PIPELINE_VERSION,
         "analyzed_build": app_mod.app.version,
+        "analysis_fingerprint": app_mod.analysis_fingerprint(),
         "content_hash": entry_hash,
         "title_key": "heptanedionato nickel ii",
     }
