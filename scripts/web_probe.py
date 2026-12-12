@@ -26,8 +26,6 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-import websocket
-
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "mobile" / "build" / "web"
 WEB_APP = ROOT / "src" / "sentence_reading" / "web_app"
@@ -150,6 +148,10 @@ def main() -> int:
     if not (root / "index.html").exists():
         print(f"{root} has no index.html; build first")
         return 2
+
+    # WHY: only the Chrome DevTools step needs websocket-client; importing it at the
+    # top made `_handler` unloadable (CI, tests) where that package is absent.
+    import websocket
 
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _handler(root, prefix, proxy))
     threading.Thread(target=server.serve_forever, daemon=True).start()
