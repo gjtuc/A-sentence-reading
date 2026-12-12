@@ -19,6 +19,8 @@ dependencies = [
     "azure-ai-documentintelligence>=1.0.0",
     # design/433 — glyph names inside embedded fonts
     "fonttools>=4.40.0",
+    # design/402·406 — click runner memory light (click/_mem.py, click/_run.py)
+    "psutil>=7.0.0",
 ]
 
 [project.optional-dependencies]
