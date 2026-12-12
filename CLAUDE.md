@@ -50,11 +50,11 @@ live보다 낮거나 같은 버전, main보다 뒤처짐, 커밋 안 한 변경�
 
 ## PC 환경 메모
 
-- 예전 자료: `D:\.cursor\archive`. `E:`는 예전 컴퓨터의 C 드라이브다. 잃어버린 파일은 GCS, D:, E: 중에 있을 수 있다.
+- 예전 자료가 있던 `D:\.cursor`는 지울 예정이라 기대지 않는다. `E:`는 예전 컴퓨터의 C 드라이브다. 잃어버린 파일은 GCS, D:, E: 중에 있을 수 있다.
 - 폰 화면은 scrcpy로 본다.
 
 ## 다른 저장소와의 연결
 
-API 키를 `D:\GC-auto\data_pc\gc_automation.env`에서 읽는다 (옛 `D:\.cursor\repos\GC-auto\...`도 뒤 순서로 찾는다)
+API 키를 `D:\GC-auto\data_pc\gc_automation.env`에서 읽는다
 (`src/sentence_reading/llm/env.py`, `scripts/ship_release.sh`, `scripts/sync_github_cd_secrets.sh`, `scripts/upload_gcs_runtime_secrets.py`).
 그 파일을 옮기지 않는다.
