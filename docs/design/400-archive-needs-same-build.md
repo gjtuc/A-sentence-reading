@@ -27,6 +27,9 @@ could not tell them apart and would have served the August one as current.
   GCS round trip (`papers_gcs` local upsert).
 - `_try_cache_hit` also requires `analyzed_build == app.version`. An entry from
   before this change has no stamp and is never reused.
+  - Superseded by design/517: reuse now requires the same analysis-code
+    fingerprint instead, so a release that leaves the analysis code alone keeps
+    its archives. `analyzed_build` is still stamped for the record.
 - Tests check `rich-v` and a number of at least 24, not the exact string.
 
 ## Cost

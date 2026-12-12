@@ -1330,6 +1330,7 @@ def save_paper_session(
     ingest_status: str = "ok",
     force_cache_id: str | None = None,
     analyzed_build: str | None = None,
+    analysis_fingerprint: str | None = None,
     doc_kind: str | None = None,
     source_name: str | None = None,
 ) -> dict | None:
@@ -1342,6 +1343,9 @@ def save_paper_session(
     analyzed_build: design/400 — the app version that produced these sentences. Only
     an analysis passes it; a translation or merge save keeps the prior value, so a
     re-save cannot make an old analysis look current.
+    analysis_fingerprint: design/517 - digest of the analysis code that made these
+    sentences (`analysis_fingerprint.py`). Same rule as analyzed_build: only an
+    analysis passes it, every other save keeps the prior value.
     doc_kind: design/489 - paper|review|general. Same rule: only an analysis passes
     it, every other save keeps the prior kind.
     source_name: design/492 - the upload's file name; other saves keep the prior one.
@@ -1618,6 +1622,9 @@ def save_paper_session(
     build = (analyzed_build or "").strip() or str(
         prior_meta_for_gen.get("analyzed_build") or ""
     )
+    fingerprint = (analysis_fingerprint or "").strip() or str(
+        prior_meta_for_gen.get("analysis_fingerprint") or ""
+    )
     from sentence_reading.pdf.doc_kind import normalize_doc_kind
 
     kind = normalize_doc_kind(doc_kind or prior_meta_for_gen.get("doc_kind"))
@@ -1625,6 +1632,7 @@ def save_paper_session(
         "version": 1,
         "pipeline_version": PIPELINE_VERSION,
         "analyzed_build": build,
+        "analysis_fingerprint": fingerprint,
         "title": title,
         "title_key": key,
         "source": src,
@@ -1765,6 +1773,7 @@ def save_paper_session(
         "debone": bool(debone),
         "pipeline_version": PIPELINE_VERSION,
         "analyzed_build": build,
+        "analysis_fingerprint": fingerprint,
         "has_source": has_source,
         "content_hash": ch or None,
         "ingest_status": status,

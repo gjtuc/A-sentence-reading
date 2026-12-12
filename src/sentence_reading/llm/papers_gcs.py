@@ -1099,6 +1099,7 @@ def download_paper_cache(
             "debone": bool(meta.get("debone")),
             "pipeline_version": str(meta.get("pipeline_version") or ""),
             "analyzed_build": str(meta.get("analyzed_build") or ""),
+            "analysis_fingerprint": str(meta.get("analysis_fingerprint") or ""),
             "has_source": has_src,
             "content_hash": str(meta.get("content_hash") or "") or None,
         }

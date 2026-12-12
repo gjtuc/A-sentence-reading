@@ -41,11 +41,12 @@ def test_unstamped_save_stays_unstamped(tmp_path, monkeypatch) -> None:
     assert entry is not None and entry["analyzed_build"] == ""
 
 
-def _hit(monkeypatch, build: str) -> object:
+def _hit(monkeypatch, build: str, fingerprint: str) -> object:
     hit = {
         "id": "abcd1234ef",
         "pipeline_version": PIPELINE_VERSION,
         "analyzed_build": build,
+        "analysis_fingerprint": fingerprint,
         "content_hash": "same-file",
     }
     monkeypatch.setattr(app_mod, "find_cached_by_text", lambda *_a, **_k: dict(hit))
@@ -55,13 +56,17 @@ def _hit(monkeypatch, build: str) -> object:
     )
 
 
-def test_archive_from_another_build_is_not_reused(monkeypatch) -> None:
-    assert _hit(monkeypatch, "0.3.439" if app_mod.app.version != "0.3.439" else "0.3.1") is None
-    assert _hit(monkeypatch, "") is None
-    assert _hit(monkeypatch, app_mod.app.version) is not None
+def test_archive_from_other_analysis_code_is_not_reused(monkeypatch) -> None:
+    # design/517 — the stamp that decides reuse is the analysis-code fingerprint.
+    now = app_mod.analysis_fingerprint()
+    assert now
+    assert _hit(monkeypatch, app_mod.app.version, "0000000000000000") is None
+    assert _hit(monkeypatch, app_mod.app.version, "") is None
+    assert _hit(monkeypatch, app_mod.app.version, now) is not None
 
 
-def test_only_the_two_analysis_saves_pass_the_build() -> None:
+def test_only_the_two_analysis_saves_pass_the_stamps() -> None:
     src = inspect.getsource(app_mod)
     assert src.count("analyzed_build=app.version,") == 2
-    assert 'if str(hit.get("analyzed_build") or "") != app.version:' in src
+    assert src.count("analysis_fingerprint=analysis_fingerprint(),") == 2
+    assert 'str(hit.get("analysis_fingerprint") or "") != current_fp' in src
